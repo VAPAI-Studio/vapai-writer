@@ -72,20 +72,20 @@ async def lifespan(app: FastAPI):
     handler) runs inside the same context so startup order is preserved.
     """
     if SKIP_MCP_LIFESPAN:
-        logging.info("Starting Screenwriter Assistant API (MCP manager skipped)...")
+        logging.info("Starting VAPAI Writer API (MCP manager skipped)...")
         _maybe_init_db()
         yield
         return
     async with mcp_app.router.lifespan_context(mcp_app):
-        logging.info("Starting Screenwriter Assistant API...")
+        logging.info("Starting VAPAI Writer API...")
         _maybe_init_db()
         logging.info("Database initialized successfully")
         yield
-        logging.info("Shutting down Screenwriter Assistant API...")
+        logging.info("Shutting down VAPAI Writer API...")
 
 
 app = FastAPI(
-    title="Screenwriter Assistant API",
+    title="VAPAI Writer API",
     description="MVP API for screenwriting tool",
     version="1.0.0",
     docs_url="/docs",

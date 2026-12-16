@@ -9,10 +9,10 @@ def custom_openapi(app: FastAPI):
         return app.openapi_schema
 
     openapi_schema = get_openapi(
-        title="Screenwriter Assistant API",
+        title="VAPAI Writer API",
         version="2.0.0",
         description="""
-## Screenwriter Assistant API
+## VAPAI Writer API
 
 A full-stack API for creating and managing screenplay projects with AI-powered review.
 

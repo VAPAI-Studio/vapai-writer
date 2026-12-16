@@ -247,7 +247,7 @@ class VapaiService:
                     project_args: Dict[str, Any] = {
                         "name": title,
                         "type": settings.VAPAI_PROJECT_TYPE,
-                        "description": "Imported from screenwriting-assistant",
+                        "description": "Imported from VAPAI Writer",
                     }
                     if settings.VAPAI_DEFAULT_USER_ID:
                         project_args["user_id"] = settings.VAPAI_DEFAULT_USER_ID
@@ -360,7 +360,7 @@ class VapaiService:
                     project_args: Dict[str, Any] = {
                         "name": series_title,
                         "type": "series",
-                        "description": "Imported from screenwriting-assistant",
+                        "description": "Imported from VAPAI Writer",
                     }
                     if settings.VAPAI_DEFAULT_USER_ID:
                         project_args["user_id"] = settings.VAPAI_DEFAULT_USER_ID
@@ -486,7 +486,7 @@ class VapaiService:
                     project_args: Dict[str, Any] = {
                         "name": series_title,
                         "type": "series",
-                        "description": "Imported from screenwriting-assistant",
+                        "description": "Imported from VAPAI Writer",
                     }
                     if settings.VAPAI_DEFAULT_USER_ID:
                         project_args["user_id"] = settings.VAPAI_DEFAULT_USER_ID

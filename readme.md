@@ -1,4 +1,8 @@
-# Screenwriter Assistant MVP
+# VAPAI Writer
+
+VAPAI Writer is the screenwriting and development tool in the VAPAI platform at SOUTS. It sends approved scripts to VAPAI Studio.
+
+The Docker Compose project and MCP server retain their existing `screenwriting-assistant` identifiers for compatibility.
 
 A web application that helps film screenwriters structure and develop scripts by guiding them through key plot points and providing AI-generated feedback.
 
@@ -27,8 +31,8 @@ A web application that helps film screenwriters structure and develop scripts by
 
 1. Clone the repository:
 ```bash
-git clone <repository-url>
-cd screenwriter-assistant
+git clone https://github.com/VAPAI-Studio/vapai-writer.git
+cd vapai-writer
 ```
 
 2. Create environment files:

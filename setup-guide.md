@@ -1,4 +1,4 @@
-# Screenwriter Assistant MVP - Detailed Setup Guide
+# VAPAI Writer - Detailed Setup Guide
 
 ## Project Setup from Scratch
 
@@ -6,8 +6,8 @@
 
 ```bash
 # Create main project directory
-mkdir screenwriter-assistant
-cd screenwriter-assistant
+mkdir vapai-writer
+cd vapai-writer
 
 # Create backend structure
 mkdir -p backend/app/{api/endpoints,models,services,utils}
@@ -22,7 +22,7 @@ mkdir -p frontend/public
 
 ```bash
 git init
-echo "# Screenwriter Assistant MVP" > README.md
+echo "# VAPAI Writer" > README.md
 
 # Create .gitignore
 cat > .gitignore << 'EOF'

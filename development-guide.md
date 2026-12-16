@@ -1,4 +1,4 @@
-# Screenwriter Assistant - Development Guide
+# VAPAI Writer - Development Guide
 
 ## Code Standards
 

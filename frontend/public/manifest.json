@@ -1,6 +1,6 @@
 {
-  "name": "Screenwriter Assistant",
-  "short_name": "Guion",
+  "name": "VAPAI Writer",
+  "short_name": "VAPAI Writer",
   "description": "Escritura de guiones con IA — series, cortos y microdramas",
   "start_url": "/",
   "display": "standalone",

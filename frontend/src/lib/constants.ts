@@ -18,7 +18,7 @@ export const AUTH_TOKEN_KEY = 'auth_token';
 export const TOKEN_EXPIRY_BUFFER = 5 * 60 * 1000; // 5 minutes before expiry
 
 // Application Settings
-export const APP_NAME = 'Screenwriter Assistant';
+export const APP_NAME = 'VAPAI Writer';
 export const APP_VERSION = '1.0.0';
 
 // UI Constants

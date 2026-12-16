@@ -2,6 +2,9 @@
 
 version: '3.8'
 
+# Preserve existing local data volumes and container names after the repo rename.
+name: screenwriting-assistant
+
 services:
   db:
     image: pgvector/pgvector:pg15
