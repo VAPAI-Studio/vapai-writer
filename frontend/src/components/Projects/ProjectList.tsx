@@ -5,6 +5,7 @@ import { Plus, Loader2, Tv, Film } from 'lucide-react';
 import { api } from '../../lib/api';
 import { QUERY_KEYS, ROUTES, ERROR_MESSAGES } from '../../lib/constants';
 import { Button } from '../UI/Button';
+import { WorldImport } from './WorldImport';
 import { ProjectCard } from './ProjectCard';
 import { CreateProjectModal } from './CreateProjectModal';
 import { ShowCard } from '../Shows/ShowCard';
@@ -95,6 +96,8 @@ export function ProjectList() {
           </p>
         </div>
       </div>
+
+      <WorldImport />
 
       {/* Shows */}
       <section className="mb-12">

@@ -6,8 +6,11 @@ The Docker Compose project and MCP server retain their existing `screenwriting-a
 
 A web application that helps film screenwriters structure and develop scripts by guiding them through key plot points and providing AI-generated feedback.
 
+[World handoffs and the Alfonsina writing plan](docs/plan-world-writer.md)
+
 ## Features
 
+- Preview internal VAPAI World briefs and open a linked Idea project
 - Create and manage screenplay projects
 - Structure stories using popular frameworks (Three-Act, Save the Cat, Hero's Journey)
 - Interactive editor with section-based organization

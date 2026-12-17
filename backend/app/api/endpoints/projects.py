@@ -9,9 +9,11 @@ from ...models import schemas, database
 from ..dependencies import get_db, get_current_user
 from ...utils import validate_project_title, validate_framework
 from ...exceptions import NotFoundException, ValidationException
-from ...templates import get_template, get_template_subsections
+from ...templates import get_template
 from ...services.template_ai_service import template_ai_service, _read_episode_text_by_index
 from ...services.vapai_service import vapai_service
+from ...services.project_phases import add_project_phases
+from ...services.world_brief import WorldBrief, receive_brief, require_studio_eligible
 from ...utils.episode_summary import mark_linked_slot_plan_stale
 from .shows import _build_bible_text
 
@@ -75,7 +77,7 @@ async def create_project_v2(
 
     # Validate template exists
     try:
-        template_config = get_template(project.template.value)
+        get_template(project.template.value)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -91,22 +93,22 @@ async def create_project_v2(
     db.add(db_project)
     db.flush()
 
-    # Auto-create phase_data rows for all subsections in the template
-    subsections = get_template_subsections(project.template.value)
-    for sub in subsections:
-        pd = database.PhaseData(
-            project_id=db_project.id,
-            phase=sub["phase"],
-            subsection_key=sub["subsection_key"],
-            sort_order=sub["sort_order"],
-            content={},
-            ai_suggestions={},
-        )
-        db.add(pd)
+    add_project_phases(db, db_project.id, project.template.value)
 
     db.commit()
     db.refresh(db_project)
     return db_project
+
+
+@router.post("/world-brief")
+def import_world_brief(
+    brief: WorldBrief,
+    preview: bool = False,
+    current_user: schemas.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Review or receive a World selection. Never runs AI or sends to Studio."""
+    return receive_brief(db, current_user.id, brief, preview=preview)
 
 
 @router.get("/", response_model=List[schemas.Project])
@@ -124,7 +126,7 @@ async def list_projects(
         joinedload(database.Project.sections)
             .joinedload(database.Section.checklist_items)
     ).filter(
-        database.Project.owner_id == current_user.id,
+        database.Project.owner_id == str(current_user.id),
         database.Project.show_id.is_(None),
     ).order_by(database.Project.created_at.desc()).all()
 
@@ -141,8 +143,8 @@ async def get_project(
         joinedload(database.Project.sections)
             .joinedload(database.Section.checklist_items)
     ).filter(
-        database.Project.id == project_id,
-        database.Project.owner_id == current_user.id
+        database.Project.id == str(project_id),
+        database.Project.owner_id == str(current_user.id)
     ).first()
 
     if not project:
@@ -230,6 +232,8 @@ async def send_to_vapai(
 
     if not project:
         raise NotFoundException(resource="Project", identifier=str(project_id))
+
+    require_studio_eligible(project)
 
     text = _read_episode_text_by_index(db, project_id)
     if not text.strip():
@@ -379,7 +383,7 @@ async def get_episode_context(
         db.query(database.Project)
         .filter(
             database.Project.id == str(project_id),
-            database.Project.owner_id == current_user.id,
+            database.Project.owner_id == str(current_user.id),
         )
         .first()
     )

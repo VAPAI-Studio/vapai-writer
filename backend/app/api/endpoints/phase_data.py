@@ -179,7 +179,7 @@ async def get_phase_data(
     _verify_project_ownership(db, project_id, current_user.id)
 
     data = db.query(database.PhaseData).filter(
-        database.PhaseData.project_id == project_id,
+        database.PhaseData.project_id == str(project_id),
         database.PhaseData.phase == phase
     ).order_by(database.PhaseData.sort_order).all()
 
@@ -198,7 +198,7 @@ async def get_subsection_data(
     _verify_project_ownership(db, project_id, current_user.id)
 
     data = db.query(database.PhaseData).filter(
-        database.PhaseData.project_id == project_id,
+        database.PhaseData.project_id == str(project_id),
         database.PhaseData.phase == phase,
         database.PhaseData.subsection_key == subsection_key
     ).first()

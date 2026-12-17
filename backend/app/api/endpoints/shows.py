@@ -10,6 +10,7 @@ from ..dependencies import get_db, get_current_user
 from ...exceptions import NotFoundException
 from ...templates import get_template, get_template_subsections
 from ...services.vapai_service import vapai_service
+from ...services.world_brief import require_studio_eligible
 from ...services.template_ai_service import _read_episode_text_by_index, template_ai_service
 
 router = APIRouter()
@@ -360,6 +361,9 @@ async def send_series_to_vapai(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This show has no episodes to send.",
         )
+
+    for project in episode_projects:
+        require_studio_eligible(project)
 
     episodes_payload = [
         {

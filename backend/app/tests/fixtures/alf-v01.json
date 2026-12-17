@@ -1,0 +1,41 @@
+{
+  "schema": "vapai-brief/v1",
+  "key": "alfonsina/sandbox/lista-cancha/alf-v01/1/es-UY/vapai-writer",
+  "worldId": "alfonsina",
+  "worldVersion": 1,
+  "scope": "sandbox",
+  "storyId": "lista-cancha",
+  "storyVersion": 1,
+  "title": "Vertical A · En la cancha",
+  "eventIds": [
+    "lista"
+  ],
+  "pieceId": "alf-v01",
+  "revision": 1,
+  "locale": "es-UY",
+  "format": "vertical",
+  "seconds": 60,
+  "pov": "alfonsina",
+  "visibleFacts": [
+    {
+      "id": "frente",
+      "eventId": "lista",
+      "text": "Buscaste tu nombre en la primera foto y no lo viste. Todavía no sabés si falta algo.",
+      "learnedAt": 0,
+      "revealAt": 0
+    }
+  ],
+  "withhold": [
+    "dorso"
+  ],
+  "direction": "Seguí el dedo de Alfonsina mientras busca su nombre. El ruido de los botines se apaga al llegar a la última línea. Volvé a su cara y cortá cuando pregunta si alguien más lo ve. La pregunta queda abierta.",
+  "sources": [
+    {
+      "eventId": "lista",
+      "reference": "docs/alfonsina-ensayo.souts-story.json",
+      "origin": "ensayo"
+    }
+  ],
+  "target": "vapai-writer",
+  "release": "internal"
+}

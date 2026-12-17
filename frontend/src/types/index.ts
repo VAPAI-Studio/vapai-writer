@@ -44,8 +44,21 @@ export interface Section {
   checklist_items: ChecklistItem[];
 }
 
+export interface WorldReference {
+  worldId: string;
+  worldVersion: number;
+  pieceId: string;
+  revision: number;
+  scope: 'sandbox' | 'canon';
+  locale: string;
+  key: string;
+  sources: { eventId: string; origin: string; reference: string }[];
+  withhold: string[];
+}
+
 export interface Project {
   id: string;
+  template_config?: { world_brief?: WorldReference; world_sha256?: string };
   owner_id: string;
   title: string;
   framework: Framework;

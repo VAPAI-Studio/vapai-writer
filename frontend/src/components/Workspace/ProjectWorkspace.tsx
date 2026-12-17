@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { api } from '../../lib/api';
+import type { WorldReference } from '../../types';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { PhaseNavigation } from './PhaseNavigation';
 import type { YoloProgress } from './PhaseNavigation';
@@ -178,8 +179,22 @@ export function ProjectWorkspace() {
     );
   }
 
+  const brief: WorldReference | undefined = project.template_config?.world_brief;
   return (
     <div className="flex flex-col h-[calc(100vh-56px)]">
+      {brief && (
+        <details className="max-h-[32vh] shrink-0 overflow-auto border-b border-border bg-card px-5 py-2 text-xs">
+          <summary className="cursor-pointer break-words font-medium text-amber-400">
+            World · {brief.worldId} v{brief.worldVersion} · {brief.pieceId} r{brief.revision} · {brief.locale} · {brief.scope === 'sandbox' ? 'Rehearsal · Studio delivery blocked' : 'Canon · Internal review'}
+          </summary>
+          <div className="mt-3 space-y-2 break-words text-muted-foreground">
+            {brief.sources.map(source => <p key={source.eventId}>{source.eventId} · {source.origin} · {source.reference}</p>)}
+            {brief.withhold.length > 0 && <p>Keep out of the script · {brief.withhold.join(', ')}</p>}
+            <p className="break-all">{brief.key}</p>
+            <p className="break-all">SHA-256 · {project.template_config.world_sha256}</p>
+          </div>
+        </details>
+      )}
       {/* Series navigation — only for episodes (projects with a show_id) */}
       {project?.show_id && (
         <SeriesNav

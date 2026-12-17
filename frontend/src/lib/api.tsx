@@ -567,6 +567,20 @@ export const api = {
     return response.json();
   },
 
+  async receiveWorldBrief(document: unknown, preview: boolean): Promise<{
+    title: string; scope: 'sandbox' | 'canon'; key: string; sha256: string; project_id: string | null;
+    reused: boolean; template: string; idea: { initial_idea: string; runtime_target: string };
+  }> {
+    const response = await authFetch(`${API_BASE_URL}/projects/world-brief?preview=${preview}`, {
+      method: 'POST', headers: getHeaders(), body: JSON.stringify(document),
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(typeof result.detail === 'string' ? result.detail : 'This file is not a valid internal Writer brief. Check the format, target and revision.');
+    }
+    return response.json();
+  },
+
   // Template-based project creation
   async createProjectV2(data: { title: string; template: string }): Promise<ProjectV2> {
     const response = await authFetch(`${API_BASE_URL}/projects/v2`, {

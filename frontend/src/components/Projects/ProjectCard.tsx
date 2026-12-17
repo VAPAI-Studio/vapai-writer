@@ -6,11 +6,13 @@ const TEMPLATE_NAMES: Record<string, string> = {
   short_movie: 'Short Movie',
   sketch: 'Sketch',
   episode: 'Series Episode',
+  vertical_drama: 'Vertical Drama',
 };
 
 const TEMPLATE_COLORS: Record<string, string> = {
   short_movie: 'from-amber-500/20 to-orange-500/20 border-amber-500/20',
   sketch: 'from-fuchsia-500/20 to-pink-500/20 border-fuchsia-500/20',
+  vertical_drama: 'from-teal-500/20 to-emerald-500/20 border-teal-500/20',
   episode: 'from-sky-500/20 to-indigo-500/20 border-sky-500/20',
 };
 
@@ -35,6 +37,7 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
     });
   };
 
+  const brief = project.template_config?.world_brief;
   const isTemplateProject = !!project.template;
   const templateColor = project.template ? TEMPLATE_COLORS[project.template] : '';
   const phaseColor = project.current_phase ? PHASE_COLORS[project.current_phase] : '';
@@ -57,6 +60,9 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
               : FRAMEWORK_LABELS[project.framework]
             }
           </p>
+          {brief && <p className="mt-2 truncate text-xs text-amber-400">
+            {brief.scope === 'sandbox' ? 'Rehearsal' : 'Canon'} · {brief.pieceId} · r{brief.revision}
+          </p>}
         </div>
         {onDelete && (
           <button
