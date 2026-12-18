@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es-AR"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Lo tuyo, lo mío · Cinco tratamientos</title>
+<style>
+:root{--ink:#20271f;--green:#1b5746;--ash:#5a6059;--line:#d8d8cb;--paper:#faf9f2;--gold:#dbf288}
+*{box-sizing:border-box} body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.52 system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);padding:18px 0}
+main,header>div,footer{margin:auto;width:min(1120px,92vw)}
+.bar,nav,.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tag,.micro{font:650 11px/1.5 system-ui;letter-spacing:.12em;text-transform:uppercase}
+.logo{font-weight:800;letter-spacing:.035em;font-size:15px}
+.logo span{font-weight:450;letter-spacing:0;color:var(--green)}
+.hero{margin:36px 0 30px}h1,h2{font:normal 60px/1.07 Georgia,serif;letter-spacing:-.045em;margin:8px 0}
+h1{font-size:clamp(42px,6vw,72px)}h2{font-size:34px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:clamp(22px,5vw,74px);align-items:start}
+nav{justify-content:flex-start;border-bottom:1px solid var(--line);padding-bottom:16px}
+button,summary,input,label{cursor:pointer}button{font:600 14px system-ui;border:1px solid #c6cbbb;background:transparent;color:var(--ink);padding:11px 16px;border-radius:7px}
+button:hover{background:#e9eedc}button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid #aa6a18;outline-offset:3px}
+button[aria-pressed=true],.primary{background:var(--green);border-color:var(--green);color:white}
+button:disabled{opacity:.42;cursor:default}button.primary:hover{background:#174736}
+nav button{min-width:49px;font-size:17px}nav span{margin-left:auto;color:var(--ash)}
+aside{background:#e9ecdf;padding:24px;border-radius:11px}
+aside p,.small,footer,.row span{color:var(--ash);font-size:14px}
+#text{font:21px/1.62 Georgia,serif;max-width:66ch;white-space:pre-line;margin:22px 0}
+#text p{margin:0 0 1em}
+#mark{color:var(--green);margin:24px 0 0}#votes{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0}
+#votes button{flex:1;padding:10px 12px}
+summary{font-size:14px;font-weight:620;color:var(--green)}details{margin:14px 0}#brief{white-space:pre-line;font-size:15px;max-width:74ch}
+label{display:flex;align-items:start;gap:8px;font-size:14px;margin:12px 0}input{accent-color:var(--green);margin:5px 0 0}
+textarea{width:100%;resize:vertical;background:var(--paper);border:1px solid var(--line);padding:12px;font:14px system-ui;border-radius:6px}
+aside .primary,#download{width:100%;margin-top:12px}#myChoice{font-weight:700;color:var(--green)}
+#out{border-top:1px solid var(--line);margin-top:28px;padding-top:18px}
+#out p{max-width:75ch}#out h3{font-size:17px;margin-bottom:4px}
+#out details{border-bottom:1px solid var(--line);padding:10px 0}#out summary{font-size:16px}
+footer{margin:46px auto 24px;border-top:1px solid var(--line);padding:18px 0}
+@media(max-width:805px){.grid{grid-template-columns:1fr}.hero{margin:24px 0}#text{font-size:19px}nav span{display:none}
+nav{position:sticky;top:0;padding:10px 0;background:var(--paper);z-index:1}nav button{min-width:0;flex:1}#mark{scroll-margin-top:80px}header .tag{font-size:10px}}
+@media print{aside,nav,.row,footer{display:none}.grid{display:block}}
+</style></head>
+<body><header><div class="bar"><div class="logo">VAPAI <span>Writer</span></div><span class="tag" id="mode">Lectura a ciegas</span></div></header>
+<main><div class="hero"><div class="micro">Comedia negra matrimonial &nbsp; / &nbsp; 4 min</div>
+<h1>Lo tuyo, lo mío</h1><div>Una premisa, cinco tratamientos. ¿Cuál llevarías a rodaje?</div>
+<details><summary>Ver la consigna original</summary><p id="brief"></p></details></div>
+<div class="grid"><section><nav id="nav" aria-label="Tratamientos"></nav>
+<div class="tag" id="mark"></div><article id="text" aria-live="polite"></article>
+<div class="row"><button id="prev">← Anterior</button><button id="next">Siguiente →</button></div>
+</section><aside id="panel"><div class="tag">Tu lectura</div><h2>Mi voto</h2>
+<p>Elegí una letra, empate o ninguna. Podés cambiar de opinión hasta confirmar.</p>
+<div id="votes"></div><details id="why"><summary>Qué me convenció · opcional</summary><div id="signals"></div></details>
+<textarea aria-label="Notas" id="note" rows="4" maxlength="1000" placeholder="Qué conservarías o cambiarías…"></textarea>
+<p id="myChoice" role="status"></p><button class="primary" id="lock">Confirmar voto</button>
+<button id="download" hidden>Descargar mi voto</button><button id="reveal" class="primary" hidden>Ver resultados</button>
+<p id="privacy">El voto se guarda en este navegador. El archivo de descarga incluye tus notas y los cinco textos para importarlos en Writer.</p>
+</aside></div><section id="out" hidden></section></main>
+<footer>VAPAI Writer · Prueba de desarrollo 03 · El voto queda en tu dispositivo hasta que decidas compartirlo.</footer>
+<script>
+const book={"brief": "Lo tuyo, lo mío\nComedia negra matrimonial\nUna limpiadora clandestina descubre que lleva años limpiando los crímenes de su propio marido, que encima pretende no pagarle.\nContratada para limpiar una escena de asesinato, una mujer descubre que el responsable es su marido; cuando él propone convertir sus oficios secretos en un negocio matrimonial, ella debe decidir si sigue encubriéndolo o se denuncia también.\nElla llega al trabajo y él aparece con una taza de café y la alianza puesta. La primera discusión no es sobre el cadáver: es sobre la hipocresía de pedirle que abandone un oficio del que él se beneficia. La negociación comercial revela cómo funciona todo el matrimonio.\nCortometraje de unos cuatro minutos. Español rioplatense.", "texts": ["Una cocina de departamento, de mañana. Marta, limpiadora clandestina, llega con balde, guantes y carrito, contratada para borrar un asesinato. Hay un hombre muerto junto a la heladera. Aparece Ernesto, su marido, con una taza de café y la alianza puesta. Ella entiende todo de golpe: años de trabajos, de sobres demorados, de \"no preguntes\". Él sonríe como quien recibe una visita.\n\nMarta empieza a trapear y avisa: piso mojado no se pisa. Ernesto, sin moverse, propone volverlo sociedad conyugal: ella limpia, él produce, a medias. Discuten quién se beneficia de quién. Él le reprocha abandonar un oficio del que viven los dos; ella le recuerda que nunca le pagó un peso. Cada negativa de él le cuesta una baldosa seca. Su isla se achica hasta dejarlo junto al muerto, con la taza temblando.\n\nAcorralado, Ernesto abre los brazos para sellar el trato con un abrazo y da el paso que no debía. Resbala y se golpea la cabeza contra la mesada. Ya no se mueve. Marta lo mira un largo instante: dos cuerpos, uno suyo. Planta el cartelito amarillo entre los dos, toca el timbre del portero y, serena, se entrega.", "Marta llega a las siete con balde y guantes a un departamento de Caballito donde un hombre yace junto a la biblioteca. Antes de arrodillarse ante la mancha, Raúl aparece en la cocina con una taza de café y la alianza puesta, y la saluda como si fuera una mañana cualquiera. Ella junta las piezas: trabajos sin nombre, plata que no cuadraba, años lavando lo que él ensuciaba. Él no se disculpa; le pide que deje de limpiar para otros. Marta le señala que él vive de ese oficio.\n\nSuena el celular. Es el Gallego: quiere la escena lista a las ocho o la saca de la red. Raúl le exige que renuncie ahora, delante de él. Marta no se denuncia ni lo encubre a ciegas: marca, renuncia y le regala al Gallego su cartera de clientes. Raúl sonríe, convencido de que ganó. Ella se pone los guantes, refriega el parquet, embolsa los trapos, ventila el cuarto y lo deja impecable a las ocho menos cinco.\n\nEn la puerta, Marta saca una factura doblada del bolsillo y se la entrega. Cliente único: Raúl. Tarifa triple, adelantado. Él lee el monto, busca la billetera y paga. Ella cuenta los billetes, le devuelve la taza vacía y le avisa que, desde hoy, también el café se cobra.", "Marta, con guantes de látex, balde y lavandina, entra a un departamento de Almagro donde un hombre yace sobre la alfombra. Mientras rocía la sangre del parquet, se abre la puerta del baño: sale Rubén, su marido, con una taza de café en la mano y la alianza puesta. Se miran. Él le ofrece un sorbo.\n\nNo hablan del muerto. Rubén le reprocha que siga con eso, que hace años le pide que lo deje, que es peligroso. Marta frota la mancha y le recuerda quién le dejó impecables los últimos seis trabajos sin saberlo. Él, sin culpa, propone formalizarlo: él mata, ella limpia, todo queda en casa. Marta saca una libreta y le pasa la tarifa. Rubén regatea: entre esposos no se cobra, el sueldo de ella ya va a la cuenta común, el auto está a nombre de los dos. Ella anota cada argumento como una deuda.\n\nMientras él enrolla el cadáver en la alfombra, Marta termina de limpiar, se saca los guantes y llama al 911 desde el celular de Rubén. Da la dirección y confiesa todo: los crímenes de él, las limpiezas de ella. Corta, deja la factura sobre el pecho del muerto y se sienta junto a su marido a esperar los patrulleros, compartiendo por fin el café.", "Marta llega a un departamento de Caballito con balde, guantes y delantal. Sobre la alfombra hay un hombre boca abajo. De la cocina sale Raúl, su marido, con una taza de café y la alianza puesta. Le dice que deje este laburo, que ya están grandes, que es peligroso. Marta mira el cadáver y después a él: le pide que largue un oficio del que él vive. Raúl no lo niega. Propone hacerlo bien: él mata, ella limpia, todo queda en casa y sin factura.\n\nMientras discuten la tarifa, Marta se arrodilla a medir la mancha y huele el zócalo. Lavandina cortada con vinagre: la firma de Graciela, su ex socia. Acá limpiaron antes. Raúl revuelve el café, incómodo, y confiesa que cuando Marta cobraba caro llamaba a Graciela. Ahorro familiar, dice. Marta pasa el dedo por la junta de las baldosas, lo huele otra vez y lo mira largo.\n\nSe saca los guantes y prueba el café, que ya está frío. Acepta el negocio con una condición: Graciela entra de socia, con sueldo completo. Raúl intenta regatear, pero ella vuelve a ponerse los guantes y él cede. El lunes desayunan los tres en la cocina. Raúl firma dos cheques mientras Marta cuenta las tazas sobre la mesada, una por una.", "Inés llega a un departamento de Almagro con balde, guantes y una dirección que le pasó un contacto anónimo. Sobre la alfombra hay un hombre muerto. De la cocina sale Rubén, su marido, con una taza de café y la alianza puesta. \"¿Azúcar?\", pregunta. Ella no grita: se arrodilla y empieza a fregar.\n\nDiscuten, pero no por el cadáver. Hace años que Rubén le pide que deje \"ese trabajito sucio\". Ella le recuerda que hace años le limpia los trabajos a él y que encima pretende no pagarle. Mientras friega con una prolijidad maníaca, baldosa por baldosa, él propone formalizarlo: él mata, ella limpia y todo queda en casa. Inés regatea como regatean las vacaciones, los domingos con la suegra o quién saca la basura. Rubén cede en todo: tarifa doble, horario de oficina, exclusividad, aguinaldo. Ella parece cansada, resignada, quizás todavía enamorada.\n\nFirman en una servilleta. Rubén le besa la frente y sale silbando. Inés se saca los guantes y agarra el celular. La cámara se abre: el departamento brilla, salvo una hilera de pisadas de mocasín ensangrentadas que va del cuerpo a la puerta, intacta y perfecta. Ella la fotografía, guarda la imagen en una carpeta llamada \"Jubilación\", apaga la luz y cierra con doble llave."], "fingerprint": "0b33d2746fb7511ff8ab7132f47d46e03f9d57f5830271c54f60aa76b6c0ff38", "labels": {"riesgo": "Una decisión con un costo concreto", "sorpresa": "Un giro que cambia el sentido de algo anterior", "emoción": "Intimidad sin explicar la emoción", "humor": "Humor que nace del comportamiento", "voz": "Voces reconocibles y diálogo natural", "imagen": "Una imagen que cuenta por sí sola", "ritmo": "Economía narrativa y entrada tardía", "final": "Un cierre con consecuencias visibles"}};
+const sealed="eyJrZXkiOiBbeyJtb2RlbCI6ICJjbGF1ZGUtc29ubmV0LTUtNSIsICJyb3V0ZSI6ICJHw6luZXJvIHkgcmVtYXRlIiwgInJlZmVyZW5jZXMiOiBbeyJuYW1lIjogIkp1eHRhcG9zaXRpb24gYXMgdGhlIEJhc2lzIG9mIE1lYW5pbmcvSHVtb3IiLCAic291cmNlIjogIkludG8gdGhlIFdvb2RzIChKb2huIFlvcmtlKSIsICJsb2NhdGlvbiI6ICIxMSJ9XX0sIHsibW9kZWwiOiAiY2xhdWRlLXNvbm5ldC01LTUiLCAicm91dGUiOiAiQ29uZmxpY3RvIiwgInJlZmVyZW5jZXMiOiBbeyJuYW1lIjogIkRJU0NPVkVSSU5HIEEgU1BPVVNF4oCZUyBTRUNSRVQiLCAic291cmNlIjogIkNvbmZsaWN0IFRoZXNhdXJ1cyBWb2x1bWUgMSIsICJsb2NhdGlvbiI6ICJPRUJQUy9UZXh0L2NoYXB0ZXIwMDMzLmh0bWwifSwgeyJuYW1lIjogIkFudGFnb25pc3QgYXMgQ29tbWl0dGVkIE9wcG9uZW50IiwgInNvdXJjZSI6ICJXcml0aW5nIFNob3J0IEZpbG1zIChMaW5kYSBKLiBDb3dnaWxsKSIsICJsb2NhdGlvbiI6ICJQYWdlcyA0My02MiJ9XX0sIHsibW9kZWwiOiAiY2xhdWRlLW9wdXMtNS01IiwgInJvdXRlIjogIkRpcmVjdG8iLCAicmVmZXJlbmNlcyI6IFtdfSwgeyJtb2RlbCI6ICJjbGF1ZGUtb3B1cy01LTUiLCAicm91dGUiOiAiUGVyc29uYWplIHkgb2ZpY2lvIiwgInJlZmVyZW5jZXMiOiBbeyJuYW1lIjogIkNSSU1FIFNDRU5FIENMRUFORVIiLCAic291cmNlIjogIk9jY3VwYXRpb24gVGhlc2F1cnVzIDIwMjAiLCAibG9jYXRpb24iOiAicGFydDAwNDAueGh0bWwifSwgeyJuYW1lIjogIkNoYXJhY3RlciBSZXZlbGF0aW9uIFRocm91Z2ggQWN0aW9uLCBOb3QgRXhwbGFuYXRpb24iLCAic291cmNlIjogIkludG8gdGhlIFdvb2RzIChKb2huIFlvcmtlKSIsICJsb2NhdGlvbiI6ICIxMSJ9XX0sIHsibW9kZWwiOiAiY2xhdWRlLW9wdXMtNS01IiwgInJvdXRlIjogIlB1bnRvIGRlIHZpc3RhIiwgInJlZmVyZW5jZXMiOiBbeyJuYW1lIjogIkNvbmZsaWN0IFJldmVhbHMgQ2hhcmFjdGVyIiwgInNvdXJjZSI6ICJXcml0aW5nIFNob3J0IEZpbG1zIChMaW5kYSBKLiBDb3dnaWxsKSIsICJsb2NhdGlvbiI6ICJQYWdlcyAxMDMtMTIyIn1dfV0sICJyZXZpZXdzIjogW3sibW9kZWwiOiAiY2xhdWRlLW9wdXMtNS01IiwgInZvdGUiOiAiRSIsICJyZWFzb24iOiAiTWllbnRyYXMgZnJpZWdhIGVsIGRlcGFydGFtZW50byBiYWxkb3NhIHBvciBiYWxkb3NhIHkgbGUgYXJyYW5jYSBjb25jZXNpb25lcyBlbiBsYSBuZWdvY2lhY2nDs24sIGRlamEgaW50YWN0YXMgbGFzIHBpc2FkYXMgZW5zYW5ncmVudGFkYXMgZGVsIG1hcmlkbyB5IGxhcyBmb3RvZ3JhZsOtYSBjb21vIHNlZ3VybyBkZSBqdWJpbGFjacOzbiwgdW4gcmVtYXRlIG5lZ3JvIHF1ZSBjb252aWVydGUgZWwgcmVnYXRlbyBtYXRyaW1vbmlhbCBlbiB1bmEgdHJhbXBhLiIsICJwYWlycyI6IFtdfSwgeyJtb2RlbCI6ICJjbGF1ZGUtc29ubmV0LTUtNSIsICJ2b3RlIjogIkUiLCAicmVhc29uIjogIkluw6lzIG5lZ29jaWEgaGFzdGEgYXJyYW5jYXJsZSBhIFJ1YsOpbiB0YXJpZmEgZG9ibGUgeSBleGNsdXNpdmlkYWQgZW4gdW5hIHNlcnZpbGxldGEsIHkgZGVzcHXDqXMgZGVqYSBpbnRhY3RhcyBsYXMgcGlzYWRhcyBlbnNhbmdyZW50YWRhcyBkZSDDqWwgeSBsYXMgZm90b2dyYWbDrWEgZW4gdW5hIGNhcnBldGEgbGxhbWFkYSBcIkp1YmlsYWNpw7NuXCIsIGxvIHF1ZSBjb252aWVydGUgZWwgbWF0cmltb25pbyBlbiBjaGFudGFqZSBjb24gdW4gZGVzZW5sYWNlIGNvbmNyZXRvLCBpcsOzbmljbyB5IGZpZWwgYSBsYSBjb21lZGlhIG5lZ3JhLiIsICJwYWlycyI6IFtdfV0sICJjb2xsaXNpb25zIjogW119";
+const el=k=>document.getElementById(k),letters="ABCDE",storeKey="writer-03-"+book.fingerprint;
+let state={index:0,choice:"",signals:[],note:"",locked:false,open:false};
+try{Object.assign(state,JSON.parse(localStorage.getItem(storeKey)||"{}"))}catch{}
+const save=()=>{try{localStorage.setItem(storeKey,JSON.stringify(state))}catch{el("privacy").textContent="Almacenamiento local desactivado. Descargá tu voto antes de cerrar."}};
+function add(parent,tag,text){const node=document.createElement(tag);node.textContent=text;parent.appendChild(node);return node}
+function view(i,scroll=false){
+ state.index=i;el("mark").textContent="Tratamiento "+letters[i]+"   /   "+book.texts[i].split(/\s+/).length+" palabras";
+ el("text").replaceChildren();for(const p of book.texts[i].split(/\n+/))if(p.trim())add(el("text"),"p",p);
+ [...el("nav").querySelectorAll("button")].forEach((b,j)=>b.setAttribute("aria-pressed",i===j));
+ el("prev").disabled=i===0;el("next").textContent=i===4?"Ir a mi voto ↓":"Siguiente →";
+ save();if(scroll)el("mark").scrollIntoView({block:"start"})
+}
+function ballot(){
+ for(const b of el("votes").children){b.setAttribute("aria-pressed",b.value===state.choice);b.disabled=state.locked}
+ el("why").hidden=state.choice.length>1;
+ el("signals").querySelectorAll("input").forEach(box=>box.disabled=state.locked);
+ el("myChoice").textContent=state.choice?(state.locked?"Voto confirmado · ":"Elegiste ")+state.choice:"Sin votar";
+ el("lock").disabled=!state.choice;el("lock").hidden=state.locked;
+ el("note").readOnly=state.locked;el("download").hidden=!state.locked;el("reveal").hidden=!state.locked||state.open;
+ save()
+}
+function results(){
+ if(!state.locked)return;
+ const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(sealed),c=>c.charCodeAt(0))));
+ el("mode").textContent="Lectura confirmada";const out=el("out");out.replaceChildren();out.hidden=false;
+ add(out,"h2","Tu voto · "+state.choice);
+ for(const [i,k] of data.key.entries()){
+  const d=add(out,"details","");add(d,"summary",letters[i]+"   /   "+k.route+" · "+k.model);
+  add(d,"p",k.references.length?"Fichas enviadas a esta versión · "+k.references.map(r=>r.name+" ("+r.source+")").join(" · "):"Sin fichas.");
+ }
+ add(out,"h2","Otras lecturas");
+ for(const j of data.reviews){add(out,"h3",j.model+" eligió "+j.vote);add(out,"p",j.reason)}
+ if(data.collisions.length)add(out,"p","Todavía se parecen según alguna lectura · "+data.collisions.map(p=>p.join(" y ")).join(", "));
+ add(out,"p","Una propuesta directa y cuatro caminos planificados con ejercicios. Cada modelo leyó los cinco textos sin autorías en un orden sorteado. Las lecturas quedaron registradas antes de tu voto.").className="small";
+ state.open=true;ballot()
+}
+el("brief").textContent=book.brief;
+[...letters].forEach((l,i)=>{const b=add(el("nav"),"button",l);b.setAttribute("aria-label","Leer "+l);b.onclick=()=>view(i,el("mark").getBoundingClientRect().top<80)});
+add(el("nav"),"span","5 versiones").className="small";
+for(const c of [...letters,"empate","ninguna"]){const b=add(el("votes"),"button",c);b.value=c;b.onclick=()=>{state.choice=c;ballot()}}
+for(const [key,label] of Object.entries(book.labels)){const line=add(el("signals"),"label","");const box=add(line,"input","");box.type="checkbox";box.checked=state.signals.includes(key);
+ box.onchange=()=>{state.signals=box.checked?[...state.signals,key]:state.signals.filter(k=>k!==key);save()};add(line,"span",label)}
+el("note").value=state.note;el("note").oninput=e=>{state.note=e.target.value;save()};
+el("next").onclick=()=>state.index===4?el("panel").scrollIntoView():view(state.index+1,true);
+el("prev").onclick=()=>view(state.index-1,true);
+el("lock").onclick=()=>{if(!state.choice)return;state.locked=true;ballot()};
+el("reveal").onclick=()=>{results();el("out").scrollIntoView()};
+el("download").onclick=()=>{if(!state.locked||!state.choice)return;
+ const vote={schema_id:"writer-tratamientos-1",brief:book.brief,texts:book.texts,fingerprint:book.fingerprint,choice:state.choice,signals:state.choice.length===1?state.signals:[],note:state.note};
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(vote,null,2)],{type:"application/json"}));a.download="Mi-voto-Lo-tuyo-lo-mio.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+view(state.index);ballot();if(state.open)results();
+</script></body></html>
