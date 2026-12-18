@@ -22,6 +22,7 @@ from ..dependencies import get_db, get_current_user
 from ...exceptions import NotFoundException
 from ...templates import get_template, get_template_subsections
 from ...services.template_ai_service import template_ai_service
+from ...services import episode_membership
 
 router = APIRouter()
 
@@ -257,6 +258,8 @@ async def update_slot(
     # Manual episode assignment (explicit null unlinks). The slot is the PLAN;
     # linking adopts an already-created episode as its written reality.
     if "project_id" in update_data:
+        episode_membership.lock_show(db, current_user.id, season.show_id)
+        db.refresh(slot, with_for_update=True)
         new_project_id = update_data.pop("project_id")
         if new_project_id is None:
             slot.project_id = None
@@ -360,6 +363,8 @@ async def create_episode_from_slot(
     generation context by build_bible_context.
     """
     slot, season = _get_owned_slot(db, slot_id, current_user)
+    show = episode_membership.lock_show(db, current_user.id, season.show_id)
+    db.refresh(slot, with_for_update=True)
     if slot.project_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -380,7 +385,7 @@ async def create_episode_from_slot(
         )
         .scalar()
     ) or 0
-    episode_number = prior_slot_count + slot.slot_number
+    episode_number = episode_membership.episode_number(db, show, prior_slot_count + slot.slot_number)
 
     title = (body.title or "").strip() or (slot.title or "").strip() or f"Episode {slot.slot_number}"
 

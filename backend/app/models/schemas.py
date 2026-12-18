@@ -1040,6 +1040,17 @@ class BibleWizardResponse(BaseModel):
     bible_tone_style: str = ""
 
 
+class EpisodeTransfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_ids: list[UUID] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def distinct_projects(self):
+        if len(set(self.project_ids)) != len(self.project_ids):
+            raise ValueError("Each project ID must appear only once")
+        return self
+
+
 class EpisodeCreate(BaseModel):
     title: str = Field(..., min_length=2, max_length=255)
     episode_number: Optional[int] = Field(None, ge=1)

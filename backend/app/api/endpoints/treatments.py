@@ -151,7 +151,7 @@ def start(
     ):
         raise HTTPException(409, "Ya hay una ronda en curso.")
     cfg = editorial.get_brief(db, project)
-    fmt = getattr(project.template, "value", "")
+    fmt = editorial.project_format(project)
     cards, indexed = [], []
     if body.books and cfg.books != "off":
         if cfg.books == "source" and not cfg.source.strip():

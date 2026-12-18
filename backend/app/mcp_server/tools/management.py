@@ -6,12 +6,14 @@ write into). Per the locked decision, NO delete tools are exposed.
 """
 
 from typing import Optional
+from uuid import UUID
 
 from mcp.server.fastmcp import Context
 from fastapi import HTTPException
 
 from ...models import database
-from ...models.schemas import ContinuityMode
+from ...models.schemas import ContinuityMode, EpisodeTransfer
+from ...services import episode_membership
 from ..context import resolve_user, mcp_session
 
 _VALID_FRAMEWORKS = {f.value for f in database.Framework}
@@ -42,6 +44,7 @@ def _enum_value(v):
 def _project_brief(p: database.Project) -> dict:
     return {
         "project_id": str(p.id),
+        "created_at": p.created_at.isoformat() if p.created_at else None,
         "title": p.title,
         "framework": _project_framework(p),
         "template": _enum_value(p.template),
@@ -94,7 +97,7 @@ def register(mcp):
         recorded for the short-film flow. The project is scaffolded with the
         template's phases/subsections. Next: story_develop(project_id, brief)
         -> scenes_generate -> screenplay_generate.
-        For series work use show_create + episode_create instead."""
+        For series use episode_create for new scripts and episode_attach for existing projects."""
         from ...templates import get_template_subsections
         title = (title or "").strip()
         if len(title) < 2:
@@ -142,7 +145,7 @@ def register(mcp):
     @mcp.tool()
     def show_list(ctx: Context) -> dict:
         """PIPELINE STEP 1 (ORIENT, series) — list the authenticated user's TV
-        shows (id, title, episode count). Follow up with episode_list and
+        shows (id, title, continuity mode, episode count). Follow up with episode_list and
         show_read_bible before touching any episode."""
         with mcp_session() as db:
             user = resolve_user(ctx, db)
@@ -152,9 +155,11 @@ def register(mcp):
             out = []
             for s in shows:
                 ep_count = db.query(database.Project).filter(
-                    database.Project.show_id == s.id
+                    database.Project.show_id == s.id,
+                    database.Project.owner_id == str(user.id),
                 ).count()
-                out.append({"show_id": str(s.id), "title": s.title, "episode_count": ep_count})
+                out.append({"show_id": str(s.id), "title": s.title, "episode_count": ep_count,
+                            "continuity_mode": s.continuity_mode})
             return {"summary": f"{len(out)} show(s)", "shows": out}
 
     @mcp.tool()
@@ -176,6 +181,7 @@ def register(mcp):
                 "data": {
                     "show_id": str(s.id),
                     "title": s.title,
+                    "continuity_mode": s.continuity_mode,
                     "description": s.description or "",
                     "central_premise": s.bible_central_premise or "",
                     "story_engine": s.bible_story_engine or "",
@@ -214,7 +220,9 @@ def register(mcp):
             db.add(s)
             db.commit()
             db.refresh(s)
-            return {"summary": f"Created show '{s.title}'", "data": {"show_id": str(s.id), "title": s.title}}
+            return {"summary": f"Created show '{s.title}'", "data": {
+                "show_id": str(s.id), "title": s.title, "continuity_mode": s.continuity_mode,
+            }}
 
     @mcp.tool()
     def bible_write(
@@ -320,7 +328,8 @@ def register(mcp):
             if not s:
                 raise HTTPException(status_code=404, detail="Show not found")
             eps = db.query(database.Project).filter(
-                database.Project.show_id == s.id
+                database.Project.show_id == s.id,
+                database.Project.owner_id == str(user.id),
             ).order_by(database.Project.episode_number).all()
             return {
                 "summary": f"{len(eps)} episode(s) in '{s.title}'",
@@ -406,6 +415,29 @@ def register(mcp):
             return {"summary": f"Created slot {slot.slot_number}", "data": {"slot_id": str(slot.id), "slot_number": slot.slot_number}}
 
     @mcp.tool()
+    def episode_attach(ctx: Context, show_id: UUID, project_ids: list[UUID]) -> dict:
+        """Move existing standalone projects into a show as episodes in place.
+        Pass one or more IDs from project_list. Appends oldest first, keeping
+        IDs, templates, scripts and history. Atomic and safe to retry. The show
+        keeps its continuity mode. For independent stories choose anthology.
+        Deleting the show also deletes its episodes. Undo with episode_detach."""
+        with mcp_session() as db:
+            user = resolve_user(ctx, db)
+            result = episode_membership.transfer(db, user.id, show_id, EpisodeTransfer(project_ids=project_ids))
+            return {"summary": f"Moved {result['moved_count']} project(s) into the show", **result}
+
+    @mcp.tool()
+    def episode_detach(ctx: Context, show_id: UUID, project_ids: list[UUID]) -> dict:
+        """Return episodes to standalone projects by ID, keeping their content
+        and history. Unlinks season slots but keeps the plans and other numbers."""
+        with mcp_session() as db:
+            user = resolve_user(ctx, db)
+            result = episode_membership.transfer(
+                db, user.id, show_id, EpisodeTransfer(project_ids=project_ids), detach=True
+            )
+            return {"summary": f"Returned {result['moved_count']} project(s) to standalone", **result}
+
+    @mcp.tool()
     def episode_create(ctx: Context, show_id: str, title: str, template: str = "episode", episode_number: Optional[int] = None) -> dict:
         """PIPELINE STEP 2 (CREATE, series) — create an episode (a project under a
         show) with a template, ready to write into. template is one of: episode,
@@ -424,19 +456,8 @@ def register(mcp):
             raise HTTPException(status_code=400, detail=f"template must be one of {sorted(valid_templates)}")
         with mcp_session() as db:
             user = resolve_user(ctx, db)
-            s = db.query(database.Show).filter(
-                database.Show.id == show_id,
-                database.Show.owner_id == str(user.id),
-            ).first()
-            if not s:
-                raise HTTPException(status_code=404, detail="Show not found")
-            ep_num = episode_number
-            if ep_num is None:
-                from sqlalchemy import func
-                max_num = db.query(func.max(database.Project.episode_number)).filter(
-                    database.Project.show_id == str(show_id)
-                ).scalar()
-                ep_num = (max_num or 0) + 1
+            s = episode_membership.lock_show(db, user.id, show_id)
+            ep_num = episode_membership.episode_number(db, s, episode_number)
             p = database.Project(
                 title=title,
                 template=database.TemplateType(template),

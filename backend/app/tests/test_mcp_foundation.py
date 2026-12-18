@@ -125,6 +125,8 @@ async def test_mcp_foundation_end_to_end():
 
                         from app.tests.test_mcp_editorial import exercise_transport
                         await exercise_transport(session, uid, tool_names)
+                        from app.tests.test_episode_membership import exercise_membership_transport
+                        await exercise_membership_transport(session, tool_names)
 
             # (b) missing bearer is rejected — the session/tool call must fail
             with pytest.raises(Exception):

@@ -27,6 +27,7 @@ from unittest.mock import AsyncMock, patch
 
 from app.models.database import Base
 from app.main import app
+from app.middleware import RateLimitMiddleware
 from app.db import get_db
 
 SQLALCHEMY_TEST_DATABASE_URL = "sqlite://"
@@ -151,6 +152,13 @@ def client(db_session):
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as c:
+        # Each test gets its own request window. Keep the actual limiter active.
+        node = app.middleware_stack
+        while node is not None:
+            if isinstance(node, RateLimitMiddleware):
+                node.requests.clear()
+                break
+            node = getattr(node, "app", None)
         yield c
     app.dependency_overrides.clear()
 

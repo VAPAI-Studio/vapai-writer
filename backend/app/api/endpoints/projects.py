@@ -14,6 +14,7 @@ from ...services.template_ai_service import template_ai_service
 from ...services.vapai_service import vapai_service
 from ...services.project_phases import add_project_phases
 from ...services.screenplays import begin_delivery, read_document, current
+from ...services.episode_membership import standalone_studio_target, studio_episode_id
 from ...services.world_brief import WorldBrief, receive_brief, require_studio_eligible
 from ...utils.episode_summary import mark_linked_slot_plan_stale
 from .shows import _build_bible_text
@@ -289,7 +290,7 @@ async def send_to_vapai(
             episode_title=project.title,
             fountain_text=text,
             existing_project_id=show.vapai_project_id,
-            existing_episode_id=project.vapai_episode_id,
+            existing_episode_id=studio_episode_id(show, project),
         )
         # Persist linkage on BOTH the show (series project) and this episode.
         receipt.payload = {**receipt.payload, "result": result}
@@ -305,11 +306,12 @@ async def send_to_vapai(
         [current(db, project.id).get("revision"), text, project.title, project.episode_number])
     if done is not None:
         return done
+    target, episode = standalone_studio_target(db, project)
     result = await vapai_service.send_screenplay(
         title=project.title,
         fountain_text=text,
-        existing_project_id=project.vapai_project_id,
-        existing_episode_id=project.vapai_episode_id,
+        existing_project_id=target,
+        existing_episode_id=episode,
         episode_number=project.episode_number or 1,
     )
 

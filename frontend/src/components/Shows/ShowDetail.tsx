@@ -84,7 +84,7 @@ export function ShowDetail({ showId }: ShowDetailProps) {
       bible.bible_characters || bible.bible_world_setting || bible.bible_season_arc ||
       bible.bible_tone_style || '').trim() &&
     (bible.bible_regular_cast || []).length === 0;
-  const activeTab: ShowTab = tab ?? (bibleIsEmpty ? 'bible' : 'episodes');
+  const activeTab: ShowTab = tab ?? (bibleIsEmpty && show.continuity_mode === 'connected' ? 'bible' : 'episodes');
 
   return (
     <div className="mx-auto max-w-screen-xl px-6 py-10 animate-fade-in">
@@ -175,8 +175,7 @@ export function ShowDetail({ showId }: ShowDetailProps) {
         </div>
       )}
 
-      {/* Tabs: the daily work (episodes) first; bible is setup/refinement.
-          A brand-new show with an empty bible lands on Bible — that IS step one. */}
+      {/* Anthologies can start by moving existing projects without a series bible. */}
       <div className="flex items-center gap-1.5 border-b border-border mb-6">
         {([
           { id: 'episodes', label: 'Episodios' },
@@ -199,7 +198,7 @@ export function ShowDetail({ showId }: ShowDetailProps) {
 
       {activeTab === 'episodes' && (
         <section>
-          <EpisodeList showId={showId} />
+          <EpisodeList showId={showId} continuityMode={show.continuity_mode} />
         </section>
       )}
 

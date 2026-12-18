@@ -58,6 +58,8 @@ export interface WorldReference {
 
 export interface Project {
   id: string;
+  template?: string | null;
+  current_phase?: string | null;
   template_config?: { world_brief?: WorldReference; world_sha256?: string };
   owner_id: string;
   title: string;

@@ -16,28 +16,8 @@ vapai_service is patched (no network); we assert which method the endpoint route
 import uuid
 from unittest.mock import patch, AsyncMock
 
-import pytest
-
-from app.main import app
-from app.middleware import RateLimitMiddleware
 from app.models.database import Project, Show
 
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter():
-    """The RateLimitMiddleware keeps an in-memory per-IP request log shared across
-    the whole test session. By the time this file runs in the full suite the shared
-    'testclient' IP has accumulated enough requests to trip the limit, so our POSTs
-    429 instead of hitting the route. Walk the built middleware stack and clear the
-    live RateLimitMiddleware instance's request log before each test, so we assert
-    routing/validation, not the accumulated request count."""
-    node = getattr(app, "middleware_stack", None)
-    while node is not None:
-        if isinstance(node, RateLimitMiddleware):
-            node.requests = {}
-            break
-        node = getattr(node, "app", None)
-    yield
 
 # Must match the mock-auth user (auth_service.generate_mock_token default) so the
 # owner-scoped endpoint finds these rows.
@@ -49,7 +29,8 @@ def _show(db, **ov):
          "continuity_mode": "connected", "bible_characters": "Ana - lead"}
     d.update(ov)
     s = Show(**d)
-    db.add(s); db.flush()
+    db.add(s)
+    db.flush()
     return s
 
 
@@ -60,7 +41,8 @@ def _project(db, show=None, **ov):
         d["episode_number"] = 1
     d.update(ov)
     p = Project(**d)
-    db.add(p); db.flush()
+    db.add(p)
+    db.flush()
     return p
 
 
@@ -76,6 +58,36 @@ _EP_RESULT = {"vapai_project_id": "vp1", "vapai_episode_id": "ve1",
 
 
 class TestSendToVapaiScope:
+    def test_return_to_original_standalone_after_series_delivery(self, client, db_session, mock_auth_headers):
+        show = _show(db_session, vapai_project_id="vp1")
+        p = _project(db_session)
+        _screenplay(db_session, p.id)
+        base = f"/api/shows/{show.id}/episodes"
+        url = f"/api/projects/{p.id}/send-to-vapai"
+        ids = {"project_ids": [str(p.id)]}
+        solo = {**_EP_RESULT, "vapai_project_id": "solo", "vapai_episode_id": "film"}
+        with patch("app.api.endpoints.projects.vapai_service.send_screenplay",
+                   new_callable=AsyncMock, return_value=solo) as single, \
+             patch("app.api.endpoints.projects.vapai_service.send_episode_within_series",
+                   new_callable=AsyncMock, return_value=_EP_RESULT) as series:
+            assert client.post(url, headers=mock_auth_headers).status_code == 200
+            assert client.post(base + "/attach", json=ids, headers=mock_auth_headers).status_code == 200
+            assert series.await_count == 0 and single.await_count == 1
+            assert client.post(url + "?scope=series", headers=mock_auth_headers).status_code == 200
+            assert series.await_args.kwargs["existing_project_id"] == "vp1"
+            assert series.await_args.kwargs["existing_episode_id"] is None
+            assert client.post(base + "/detach", json=ids, headers=mock_auth_headers).status_code == 200
+            assert series.await_count == 1 and single.await_count == 1
+            assert client.delete(f"/api/shows/{show.id}", headers=mock_auth_headers).status_code == 200
+            db_session.expire_all()
+            assert p.show_id is None and p.vapai_project_id == "vp1"
+            p.title = "Revised standalone"
+            db_session.commit()
+            assert client.post(url, headers=mock_auth_headers).status_code == 200
+            assert single.await_count == 2
+            assert single.await_args.kwargs["existing_project_id"] == "solo"
+            assert single.await_args.kwargs["existing_episode_id"] == "film"
+
     def test_series_episode_no_scope_returns_409(self, client, db_session, mock_auth_headers):
         show = _show(db_session)
         p = _project(db_session, show=show)

@@ -114,6 +114,12 @@ tone & style.
 | `slot_create(season_id, title?, logline?, arc_function?, cliffhanger?, slot_number?)` | Add a planned-episode slot to the season map (slot_number auto-increments). The slot is the plan; the written episode is the truth. |
 | `episode_create(show_id, title, template?, episode_number?)` | Create an episode (a project under the show), scaffolded with a template: `episode` (default) \| `vertical_drama` \| `short_movie` \| `sketch`. Episode number auto-increments. |
 | `episode_list(show_id)` | List a show's episodes ordered by episode number. |
+| `episode_attach(show_id, project_ids)` | Move one or more existing projects into the show, oldest first. Keeps IDs, history, templates and scripts. Use an anthology for independent stories. |
+| `episode_detach(show_id, project_ids)` | Return episodes to standalone projects. Leaves their season plans in place and keeps other episode numbers. |
+
+For existing work, take the IDs from `project_list` and pass them together to `episode_attach`. Verify with `episode_list`. The whole batch succeeds or fails together. A retry skips projects already in place. To move between shows, detach from the original show first. Deleting a show deletes its attached episodes, so detach anything you want to keep before deletion.
+
+The web API accepts `POST /api/shows/{show_id}/episodes/attach` and `POST /api/shows/{show_id}/episodes/detach` with a JSON body of the form `{"project_ids": ["<project UUID>", "<another UUID>"]}`. Both return the continuity mode, moved count and each project's ID, title, show ID, episode number and change flag. These operations only update Writer.
 
 ### Screenplay
 | Tool | What it does |

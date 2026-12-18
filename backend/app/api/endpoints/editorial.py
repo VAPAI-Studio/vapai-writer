@@ -73,7 +73,7 @@ def workbench(project=Depends(owned), db: Session = Depends(get_db)):
         "approved": state.get("approved_revision"),
         "issues": ed.issues(pages, brief),
         "text": render_document(pages),
-        "format": getattr(project.template, "value", ""),
+        "format": ed.project_format(project),
         "world": (project.template_config or {}).get("world_brief"),
         "answers": [{"question": q.question, "answer": q.answer} for q in questions],
         "history": [

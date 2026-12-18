@@ -9,27 +9,6 @@ NOTHING. AI is ALWAYS mocked (AsyncMock) — deterministic and offline.
 import json
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
-from app.main import app
-from app.middleware import RateLimitMiddleware
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter():
-    """RateLimitMiddleware keeps an in-memory per-IP request log shared across the
-    whole test session; in the full suite the shared 'testclient' IP accumulates
-    enough requests to trip the limit, 429'ing our POSTs (and pushing later files
-    like storyboard over the edge). Clear the live middleware instance's log before
-    each test — same pattern as test_vapai_scope."""
-    node = getattr(app, "middleware_stack", None)
-    while node is not None:
-        if isinstance(node, RateLimitMiddleware):
-            node.requests = {}
-            break
-        node = getattr(node, "app", None)
-    yield
-
 
 def _create_show(client, headers, title="Bible Wizard Show"):
     resp = client.post(

@@ -366,7 +366,7 @@ def test_regenerate_endpoint_returns_preview_and_does_not_persist(
     ).count()
 
     ctx, _mock = _patch_scene_chat()
-    with ctx:
+    with ctx, patch("app.services.rehearsal.simulate", new_callable=AsyncMock, return_value=None):
         resp = client.post(
             "/api/wizards/regenerate-scene",
             json={"project_id": str(project.id), "phase": "write", "episode_index": 1},

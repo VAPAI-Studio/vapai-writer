@@ -1498,6 +1498,22 @@ export const api = {
     return response.json();
   },
 
+  async moveEpisodes(showId: string, projectIds: string[], action: 'attach' | 'detach'): Promise<{
+    moved_count: number;
+    episodes: { project_id: string; episode_number: number | null; changed: boolean }[];
+  }> {
+    const response = await authFetch(`${API_BASE_URL}/shows/${showId}/episodes/${action}`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ project_ids: projectIds }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(typeof error?.detail === 'string' ? error.detail : 'No se pudieron mover los proyectos.');
+    }
+    return response.json();
+  },
+
   async createEpisode(showId: string, data: { title: string; template: string }): Promise<Project> {
     const response = await fetchWithTimeout(
       `${API_BASE_URL}/shows/${showId}/episodes`,

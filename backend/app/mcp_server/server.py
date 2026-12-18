@@ -55,7 +55,11 @@ single pass by any agent. The canonical flow:
    refine + persist with bible_write); season_create and slot_create build a
    season map; episode_create makes an episode (a project under the show) with a
    template — use vertical_drama for 60-90s vertical microdramas, episode for
-   standard TV episodes. Never invent shows, seasons, or episodes — create them
+   standard TV episodes. To organize EXISTING projects, use episode_attach(show_id,
+   project_ids) once for the batch. It keeps all IDs and history and appends oldest
+   first. Never copy or reimport to move a project. Choose anthology for independent
+   stories. Use episode_detach to return projects to standalone.
+   Never invent shows, seasons, or episodes — create them
    through these tools.
 3. DEVELOP — story_develop(project_id, brief, ...) turns a brief into the story
    core, a cast with distinct dialogue styles, and the beats. YOU write the brief;

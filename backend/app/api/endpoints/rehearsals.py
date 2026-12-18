@@ -224,7 +224,7 @@ def prepare(request: Request, project, db: Session) -> Prepared:
             )
         left, right = window(pages, i, request.start, request.text)
     digest = context_key(db, project)
-    fmt = getattr(project.template, "value", "")
+    fmt = editorial.project_format(project)
     before = pages[i - 1]["content"][-2000:] if i else ""
     card = None
     if not request.map_only and request.books and brief.books != "off":

@@ -5,7 +5,7 @@ import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
-from ..models.database import Project
+from ..models.database import Project, Show
 from ..utils.screenplay_split import clean_generated_headings, render_document
 from .screenplays import records
 
@@ -107,11 +107,16 @@ def constraints(brief, fmt, number=None):
     )
 
 
+def project_format(project):
+    """The template may be an enum or its stored string, depending on the DB."""
+    return getattr(project.template, "value", project.template) or ""
+
+
 def project_direction(db, project):
     from .treatments import direction
 
     brief = get_brief(db, project)
-    fmt = getattr(project.template, "value", "")
+    fmt = project_format(project)
     block = constraints(brief, fmt)
     treatment = direction(db, project, brief.memory)
     if treatment:
@@ -124,7 +129,10 @@ def project_direction(db, project):
     if project.show_id and project.episode_number:
         prior = (
             db.query(Project)
+            .join(Show, Show.id == Project.show_id)
             .filter(
+                Show.owner_id == project.owner_id,
+                Show.continuity_mode == "connected",
                 Project.show_id == project.show_id,
                 Project.owner_id == project.owner_id,
                 Project.episode_number < project.episode_number,
@@ -191,7 +199,7 @@ def configure(db, project, config):
     if selected and settings.AI_PROVIDER == "anthropic" and selected.payload.get("draft_model") in models(True):
         config["_draft_model"] = selected.payload["draft_model"]
     config["_brief"] = brief.model_dump()
-    config["_format"] = getattr(project.template, "value", "")
+    config["_format"] = project_format(project)
     config["_simulate"] = brief.simulate and config["_format"] == "short_movie"
     config["auto_rewrite"] = brief.auto_rewrite and brief.interventions
     config["use_doctrine"] = config.get("use_doctrine", True) and brief.books != "off"

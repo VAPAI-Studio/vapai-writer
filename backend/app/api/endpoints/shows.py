@@ -1,6 +1,5 @@
 import enum
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List
 from uuid import UUID
@@ -10,6 +9,7 @@ from ..dependencies import get_db, get_current_user
 from ...exceptions import NotFoundException
 from ...templates import get_template, get_template_subsections
 from ...services.vapai_service import vapai_service
+from ...services import episode_membership
 from ...services.screenplays import begin_delivery, read_document, current
 from ...services.world_brief import require_studio_eligible
 from ...services.template_ai_service import template_ai_service
@@ -231,10 +231,32 @@ async def list_episodes(
         raise NotFoundException(resource="Show", identifier=str(show_id))
     return (
         db.query(database.Project)
-        .filter(database.Project.show_id == str(show_id))
+        .filter(database.Project.show_id == str(show_id), database.Project.owner_id == str(current_user.id))
         .order_by(database.Project.episode_number.asc())
         .all()
     )
+
+
+@router.post("/{show_id}/episodes/attach")
+async def attach_episodes(
+    show_id: UUID,
+    body: schemas.EpisodeTransfer,
+    current_user: schemas.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Append existing projects, oldest first, preserving IDs and all project data."""
+    return episode_membership.transfer(db, current_user.id, show_id, body)
+
+
+@router.post("/{show_id}/episodes/detach")
+async def detach_episodes(
+    show_id: UUID,
+    body: schemas.EpisodeTransfer,
+    current_user: schemas.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return episodes to standalone projects. Keep season plans and other episode numbers."""
+    return episode_membership.transfer(db, current_user.id, show_id, body, detach=True)
 
 
 @router.post("/{show_id}/episodes", response_model=schemas.Project, status_code=status.HTTP_201_CREATED)
@@ -245,33 +267,17 @@ async def create_episode(
     db: Session = Depends(get_db),
 ):
     """Create a new episode (project) under a show."""
-    # 1. Verify show exists and is owned by user
-    show = (
-        db.query(database.Show)
-        .filter(database.Show.id == str(show_id), database.Show.owner_id == str(current_user.id))
-        .first()
-    )
-    if not show:
-        raise NotFoundException(resource="Show", identifier=str(show_id))
+    show = episode_membership.lock_show(db, current_user.id, show_id)
+    episode_number = episode_membership.episode_number(db, show, body.episode_number)
 
-    # 2. Auto-calculate episode number if not provided
-    episode_number = body.episode_number
-    if episode_number is None:
-        max_num = (
-            db.query(func.max(database.Project.episode_number))
-            .filter(database.Project.show_id == str(show_id))
-            .scalar()
-        )
-        episode_number = (max_num or 0) + 1
-
-    # 3. Validate the template (episodes are template-based, like films — the
+    # Validate the template (episodes are template-based, like films — the
     # legacy/classic framework flow is no longer offered).
     try:
         get_template(body.template.value)
     except ValueError:
         raise NotFoundException(resource="Template", identifier=str(body.template.value))
 
-    # 4. Create the episode project with show linkage, scaffolding phase_data the
+    # Create the episode project with show linkage, scaffolding phase_data the
     # same way create_project_v2 does for standalone films.
     db_project = database.Project(
         title=body.title,
@@ -353,7 +359,7 @@ async def send_series_to_vapai(
 
     episode_projects = (
         db.query(database.Project)
-        .filter(database.Project.show_id == str(show_id))
+        .filter(database.Project.show_id == str(show_id), database.Project.owner_id == str(current_user.id))
         .order_by(database.Project.episode_number.asc())
         .all()
     )
@@ -371,7 +377,7 @@ async def send_series_to_vapai(
             "episode_number": ep.episode_number or (i + 1),
             "title": ep.title,
             "fountain_text": read_document(db, ep.id, verify=True),
-            "vapai_episode_id": ep.vapai_episode_id,
+            "vapai_episode_id": episode_membership.studio_episode_id(show, ep),
         }
         for i, ep in enumerate(episode_projects)
     ]
