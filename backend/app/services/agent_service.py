@@ -42,6 +42,12 @@ FRAMEWORK_NAMES = {
 }
 
 
+def _books_on(db, project):
+    from .editorial import get_brief
+    # Unscoped specialist queries must not bypass a single-source selection.
+    return get_brief(db, project).books == "suggest"
+
+
 class AgentService:
 
     # ──────────────────────────────────────────────
@@ -268,7 +274,8 @@ Available {item_label} fields — populate ALL of them:
                         if items:
                             list_items_map[f"{phase_key}.{pd.subsection_key}"] = items
                 template_id = project.template.value if hasattr(project.template, 'value') else project.template
-                return template_ai_service._build_project_context(
+                from .editorial import project_direction
+                return project_direction(db,project) + "\n" + template_ai_service._build_project_context(
                     project_data, template_id,
                     list_items=list_items_map,
                     project_title=project.title,
@@ -326,7 +333,9 @@ Available {item_label} fields — populate ALL of them:
             concepts = []
             chunks = []
 
-            if agent.agent_type == AgentType.TAG_BASED:
+            if not _books_on(db, project):
+                pass
+            elif agent.agent_type == AgentType.TAG_BASED:
                 concepts = rag_service.get_concepts_by_tags(
                     tags=agent.tags_filter or [],
                     db=db,
@@ -353,7 +362,7 @@ Available {item_label} fields — populate ALL of them:
             relationships = rag_service.get_concept_relationships(concept_ids, db)
 
             # Step 3: Get supporting chunks (book-based only)
-            if agent.agent_type == AgentType.BOOK_BASED:
+            if concepts and agent.agent_type == AgentType.BOOK_BASED:
                 chunks = rag_service.get_supporting_chunks(concept_ids, agent.id, db)
 
             # Step 4: Build system prompt
@@ -437,7 +446,9 @@ Available {item_label} fields — populate ALL of them:
         # RAG is best-effort: a failed embeddings/vector call degrades to project +
         # continuity context instead of raising.
         try:
-            if agent.agent_type == AgentType.TAG_BASED:
+            if not _books_on(db, session.project):
+                search_results = {}
+            elif agent.agent_type == AgentType.TAG_BASED:
                 search_results = await rag_service.semantic_search(
                     query_text=user_message,
                     tags_filter=agent.tags_filter or [],
@@ -608,7 +619,9 @@ Include ALL fields the writer asked you to fill. Use the exact field keys listed
         # RAG is best-effort: on failure the chat still answers from project +
         # continuity context, just without book excerpts, instead of dying.
         try:
-            if agent.agent_type == AgentType.TAG_BASED:
+            if not _books_on(db, session.project):
+                search_results = {}
+            elif agent.agent_type == AgentType.TAG_BASED:
                 search_results = await rag_service.semantic_search(
                     query_text=user_message,
                     tags_filter=agent.tags_filter or [],
@@ -749,7 +762,7 @@ Include ALL fields the writer asked you to fill. Use the exact field keys listed
                 .all()
             )
 
-            if specialist_agents:
+            if specialist_agents and _books_on(db, session.project):
                 selected = await self._select_relevant_agents(
                     user_message=user_message,
                     agents=specialist_agents,
@@ -935,7 +948,7 @@ For this query, you drew from the knowledge of: {consulted_names}.
         all_concepts: List[Dict] = []
         all_chunks: List[Dict] = []
 
-        if specialist_agents:
+        if specialist_agents and _books_on(db, session.project):
             selected = await self._select_relevant_agents(
                 user_message=user_message,
                 agents=specialist_agents,
@@ -1093,10 +1106,12 @@ For this query, you drew from the knowledge of: {consulted_names}.
         from sqlalchemy import text as sql_text
         result = db.execute(
             sql_text("""
-                SELECT MAX(1 - (c.embedding <=> :embedding::vector)) as max_sim
+                SELECT MAX(1 - (c.embedding <=> CAST(:embedding AS vector))) as max_sim
                 FROM concepts c
                 JOIN agent_books ab ON c.book_id = ab.book_id
-                WHERE ab.agent_id = :agent_id
+                JOIN books b ON b.id = c.book_id
+                WHERE ab.agent_id = :agent_id AND b.status = 'completed'
+                  AND COALESCE(b.metadata->>'active','true') = 'true'
                   AND c.embedding IS NOT NULL
             """),
             {"embedding": str(query_embedding), "agent_id": str(agent.id)},
@@ -1110,7 +1125,7 @@ For this query, you drew from the knowledge of: {consulted_names}.
             return 0.0
         result = db.execute(
             sql_text("""
-                SELECT MAX(1 - (c.embedding <=> :embedding::vector)) as max_sim
+                SELECT MAX(1 - (c.embedding <=> CAST(:embedding AS vector))) as max_sim
                 FROM concepts c
                 WHERE c.tags ?| :tags
                   AND c.embedding IS NOT NULL

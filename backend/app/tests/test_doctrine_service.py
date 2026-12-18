@@ -64,9 +64,9 @@ class TestSelectForAxes:
         picked = doctrine_service.select_for_axes(CARDS, ["scene_turn"])
         assert [c["name"] for c in picked] == ["Scene Turn"]
 
-    def test_no_tag_match_falls_back_to_all_cards(self):
+    def test_no_tag_match_abstains(self):
         no_tags = [dict(c, tags=["theme"]) for c in CARDS]
-        assert doctrine_service.select_for_axes(no_tags, ["subtext"]) == no_tags
+        assert doctrine_service.select_for_axes(no_tags, ["subtext"]) == []
 
     def test_unknown_axis_returns_all(self):
         assert doctrine_service.select_for_axes(CARDS, ["nonexistent"]) == CARDS

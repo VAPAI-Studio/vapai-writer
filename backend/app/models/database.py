@@ -792,3 +792,13 @@ class StoryboardFrame(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     shot = sa_relationship("Shot", back_populates="storyboard_frames")
+
+
+class WriterRecord(Base):
+    """Project-local revisions, editorial preferences and Studio receipts."""
+    __tablename__ = "writer_records"
+    id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(30), nullable=False)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

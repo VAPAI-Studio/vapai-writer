@@ -10,9 +10,10 @@ from ..dependencies import get_db, get_current_user
 from ...utils import validate_project_title, validate_framework
 from ...exceptions import NotFoundException, ValidationException
 from ...templates import get_template
-from ...services.template_ai_service import template_ai_service, _read_episode_text_by_index
+from ...services.template_ai_service import template_ai_service
 from ...services.vapai_service import vapai_service
 from ...services.project_phases import add_project_phases
+from ...services.screenplays import begin_delivery, read_document, current
 from ...services.world_brief import WorldBrief, receive_brief, require_studio_eligible
 from ...utils.episode_summary import mark_linked_slot_plan_stale
 from .shows import _build_bible_text
@@ -190,6 +191,11 @@ async def generate_episode_summary(
 
     project.episode_summary = summary
     project.episode_summary_stale = False
+    from ...services.screenplays import editor
+    pd = editor(db, project.id)
+    if pd and (pd.content or {}).get("revision"):
+        pd.content = {**pd.content, "synopsis":summary, "synopsis_stale":False,
+                      "synopsis_revision":pd.content["revision"]}
     # Phase 4 (temporadas): a fresh summary means the written episode may have
     # diverged from its season-map slot plan — surface the reconcile badge.
     mark_linked_slot_plan_stale(db, project.id)
@@ -235,7 +241,7 @@ async def send_to_vapai(
 
     require_studio_eligible(project)
 
-    text = _read_episode_text_by_index(db, project_id)
+    text = read_document(db, project_id, verify=True)
     if not text.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -272,6 +278,10 @@ async def send_to_vapai(
         if not show:
             raise NotFoundException(resource="Show", identifier=str(project.show_id))
 
+        receipt, done = begin_delivery(db, project, "series:" + str(show.id),
+            [current(db, project.id).get("revision"), text, project.episode_number, project.title, _build_bible_text(show)])
+        if done is not None:
+            return done
         result = await vapai_service.send_episode_within_series(
             series_title=show.title,
             bible_text=_build_bible_text(show),
@@ -282,6 +292,7 @@ async def send_to_vapai(
             existing_episode_id=project.vapai_episode_id,
         )
         # Persist linkage on BOTH the show (series project) and this episode.
+        receipt.payload = {**receipt.payload, "result": result}
         show.vapai_project_id = result["vapai_project_id"]
         project.vapai_project_id = result["vapai_project_id"]
         project.vapai_episode_id = result["vapai_episode_id"]
@@ -290,6 +301,10 @@ async def send_to_vapai(
 
     # Standalone: either a non-series project, or a series episode the user
     # explicitly chose to send on its own.
+    receipt, done = begin_delivery(db, project, "standalone",
+        [current(db, project.id).get("revision"), text, project.title, project.episode_number])
+    if done is not None:
+        return done
     result = await vapai_service.send_screenplay(
         title=project.title,
         fountain_text=text,
@@ -298,6 +313,7 @@ async def send_to_vapai(
         episode_number=project.episode_number or 1,
     )
 
+    receipt.payload = {**receipt.payload, "result": result}
     project.vapai_project_id = result["vapai_project_id"]
     project.vapai_episode_id = result["vapai_episode_id"]
     db.commit()

@@ -128,6 +128,7 @@ class ShotlistGenerationService:
         - Project for title
         - Shot count where user_modified=True
         """
+        from .screenplays import derived_pages
         # 1. Fetch screenplay content
         screenplays = db.query(database.ScreenplayContent).filter(
             database.ScreenplayContent.project_id == str(project_id)
@@ -165,7 +166,7 @@ class ShotlistGenerationService:
         ).count()
 
         return ShotlistContext(
-            screenplay_texts=[sc.content for sc in screenplays if sc.content],
+            screenplay_texts=derived_pages(db, project_id, screenplays),
             scene_summaries=scene_summaries,
             project_title=project.title if project else "",
             existing_user_shots=existing_user_shots,
@@ -350,6 +351,8 @@ class ShotlistGenerationService:
         5. Commit and return summary
         """
         try:
+            from .screenplays import assert_revision, current
+            revision = current(db, project_id).get("revision")
             # 1. Build context
             ctx = self._build_context(db, project_id)
 
@@ -370,6 +373,7 @@ class ShotlistGenerationService:
             # 4. Call AI
             response = await self._call_ai(ctx)
 
+            assert_revision(db, project_id, revision)
             # 5. Execute merge
             merge_result = self._merge_shots(db, project_id, response.shots, ctx)
 

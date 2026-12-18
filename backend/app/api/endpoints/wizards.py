@@ -10,8 +10,9 @@ from uuid import UUID
 from ...config import settings
 from ...models import schemas, database
 from ..dependencies import get_db, get_current_user
-from ...services import doctrine_service
+from ...services import editorial, doctrine_service, screenplays as scripts
 from ...services.template_ai_service import template_ai_service
+from ...utils.screenplay_split import clean_generated_headings
 from ...db import SessionLocal
 from ...services.agent_review_middleware import agent_review_middleware
 from ...utils.bible_context import build_bible_context, _build_prior_episodes_block
@@ -38,6 +39,8 @@ def _get_project_context(db: Session, project: database.Project, bible_context: 
     project_data = {}
     list_items_map = {}
     for pd in phase_data_records:
+        if pd.subsection_key == "screenplay_editor":
+            continue
         phase_key = pd.phase.value if hasattr(pd.phase, 'value') else pd.phase
         if phase_key not in project_data:
             project_data[phase_key] = {}
@@ -50,7 +53,9 @@ def _get_project_context(db: Session, project: database.Project, bible_context: 
                 list_items_map[f"{phase_key}.{pd.subsection_key}"] = items
 
     template_id = project.template.value if hasattr(project.template, 'value') else project.template
-    return template_ai_service._build_project_context(project_data, template_id, list_items=list_items_map, project_title=project.title, bible_context=bible_context)
+    from ...services.editorial import project_direction
+    context = template_ai_service._build_project_context(project_data, template_id, list_items=list_items_map, project_title=project.title, bible_context=bible_context)
+    return context + "\n" + project_direction(db, project)
 
 
 def _get_character_data(db: Session, project_id) -> list:
@@ -90,17 +95,14 @@ async def _run_wizard_background(
 
         project_context = _get_project_context(db, project, bible_context=bible_context)
 
-        # Craft doctrine (books Phase 2): format-tagged book concepts for the
-        # critique/rewrite/polish loop. Failure or empty library → no doctrine,
-        # generation proceeds unchanged.
-        if (
-            settings.DOCTRINE_IN_GENERATION
-            and wizard_type == "script_writer_wizard"
-            and config.get("use_doctrine", True)
-        ):
-            config["_doctrine_cards"] = doctrine_service.build_doctrine_cards(
-                template_id, db
-            )
+        editorial.configure(db, project, config)
+        if wizard_type == "script_writer_wizard":
+            plan = _scene_episodes_for_regen(db, project.id)
+            config["_positions"] = {ep["source_id"]: i+1 for i, ep in enumerate(plan)}
+            if settings.DOCTRINE_IN_GENERATION and config["use_doctrine"]:
+                choice = config["_brief"]
+                source = choice["source"].strip() if choice["books"] == "source" else ""
+                config["_catalog"] = doctrine_service.catalog(template_id, db, source)
 
         result = await template_ai_service.wizard_generate(
             wizard_type=wizard_type,
@@ -121,26 +123,29 @@ async def _run_wizard_background(
             owner_id=owner_id,
             session_factory=SessionLocal,
             wizard_type=wizard_type,
+            editorial_policy=config,
             continuity_context=continuity_context,
         )
-        result = review_result["output"]
+        if wizard_type == "script_writer_wizard":
+            checked = editorial.checked_review(result, review_result["output"], config)
+            review_result["review_applied"] = checked is not result and checked != result
+            result = {**checked, "final_checks": editorial.issues(checked.get("screenplays", []), editorial.get_brief(db, project))}
+        else:
+            result = review_result["output"]
 
         if "_meta" not in result:
             result["_meta"] = {}
         result["_meta"]["agents_consulted"] = review_result["agents_consulted"]
         result["_meta"]["review_applied"] = review_result["review_applied"]
-        # Which book concepts were injected as craft doctrine (the service uses
-        # the first 6 cards) — empty list = doctrine off or no library.
-        result["_meta"]["doctrine_used"] = [
-            {"name": c.get("name"), "source": c.get("source")}
-            for c in (config.get("_doctrine_cards") or [])[:6]
-        ]
+        result["_meta"]["doctrine_used"] = result.pop("sent_cards", [])
+        result["_meta"]["rubric_stage"] = "initial"
         # Phase 3: surface per-scene rubric scores (critique/rewrite loop) so the
         # frontend can show quality metrics. Present only for script_writer_wizard
         # runs with the critique loop enabled.
         if rubric_scores:
             result["_meta"]["rubric_scores"] = rubric_scores
 
+        result.pop("_applied", None)
         wizard_run.result = result
         wizard_run.status = "completed"
     except Exception as e:
@@ -179,6 +184,7 @@ async def _run_season_map_background(run_id, config: dict, show_context: str):
             {"name": c.get("name"), "source": c.get("source")}
             for c in (config.get("_doctrine_cards") or [])[:6]
         ]
+        result.pop("_applied", None)
         wizard_run.result = result
         wizard_run.status = "completed"
     except Exception as e:
@@ -296,7 +302,7 @@ def _start_season_map_run(
         season_id=season.id,
         wizard_type=request.wizard_type,
         phase=request.phase,
-        config=request.config,
+        config={k: v for k, v in config.items() if not k.startswith("_")},
         status="pending",
     )
     db.add(wizard_run)
@@ -331,8 +337,8 @@ async def run_wizard(
         )
 
     project = db.query(database.Project).filter(
-        database.Project.id == request.project_id,
-        database.Project.owner_id == current_user.id
+        database.Project.id == str(request.project_id),
+        database.Project.owner_id == str(current_user.id)
     ).first()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -363,7 +369,16 @@ async def run_wizard(
     bible_context = build_bible_context(db, project)
 
     # Inject character data for scene and script-writer wizards before handing off to background
-    config = dict(request.config)
+    config = {k:v for k,v in request.config.items() if not k.startswith("_")}
+    if request.wizard_type == "script_writer_wizard":
+        config["base_revision"] = scripts.current(db, project.id).get("revision", "")
+        if config.get("source_ids"):
+            lookup = {ep["source_id"]: ep for ep in _scene_episodes_for_regen(db, project.id)}
+            keys = config["source_ids"]
+            if len(set(keys)) != len(keys) or any(k not in lookup for k in keys):
+                raise HTTPException(409, "La escaleta cambió.")
+            config["episodes"] = [lookup[k] for k in keys]
+            config["outline_hash"] = scripts.digest(lookup)
     if request.wizard_type in ("scene_wizard", "script_writer_wizard"):
         config["_characters"] = _get_character_data(db, project.id)
 
@@ -371,7 +386,7 @@ async def run_wizard(
         project_id=project.id,
         wizard_type=request.wizard_type,
         phase=request.phase,
-        config=request.config,
+        config={k: v for k, v in config.items() if not k.startswith("_")},
         status="pending",
     )
     db.add(wizard_run)
@@ -416,7 +431,7 @@ async def get_wizard_run(
 
     project = db.query(database.Project).filter(
         database.Project.id == wizard_run.project_id,
-        database.Project.owner_id == current_user.id
+        database.Project.owner_id == str(current_user.id)
     ).first()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -424,9 +439,54 @@ async def get_wizard_run(
     return wizard_run
 
 
+@router.post("/{run_id}/retry-failed")
+async def retry_failed(run_id: UUID, current_user: schemas.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Retry failed slots in an unapplied preview. No writing to the active screenplay."""
+    from ...utils.screenplay_split import render_document
+    run = db.query(database.WizardRun).join(database.Project, database.Project.id == database.WizardRun.project_id).filter(
+        database.WizardRun.id == str(run_id), database.Project.owner_id == str(current_user.id),
+        database.WizardRun.wizard_type == "script_writer_wizard").first()
+    if not run:
+        raise HTTPException(404, "Generación inexistente.")
+    data = dict(run.result or {})
+    if run.status != "completed" or data.get("_applied"):
+        raise HTTPException(409, "La propuesta ya no admite cambios.")
+    config = dict(run.config or {})
+    pages = list(data.get("screenplays", []))
+    if len(pages) != len(config.get("episodes", [])):
+        raise HTTPException(409, "Faltan identificadores en la propuesta.")
+    project = db.get(database.Project, run.project_id)
+    if scripts.current(db, project.id).get("revision", "") != config.get("base_revision", ""):
+        raise HTTPException(409, "El guion ya cambió.")
+    context = _get_project_context(db, project, build_bible_context(db, project))
+    editorial.configure(db, project, config)
+    config["_characters"] = _get_character_data(db, project.id)
+    plan = _scene_episodes_for_regen(db, project.id)
+    positions = {p["source_id"]: i+1 for i,p in enumerate(plan)}
+    config["_positions"] = positions
+    numbers = [positions.get(ep.get("source_id"), i+1) for i, ep in enumerate(config["episodes"])]
+    for i, page in enumerate(pages):
+        if not page.get("error"):
+            continue
+        prior = [s for s in pages[:i] if not s.get("error")]
+        config["_scene_number"] = numbers[i]
+        adjacent = i > 0 and numbers[i-1] + 1 == numbers[i] and not pages[i-1].get("error")
+        pages[i] = await template_ai_service.regenerate_single_scene(
+            config, context, i, render_document(prior)[-12000:], prior[-1]["content"] if adjacent else "")
+    pages = clean_generated_headings(pages, positions=numbers, protected=config["_brief"]["protect"])
+    db.refresh(run, with_for_update=True)
+    if run.result != data:
+        raise HTTPException(409, "La propuesta cambió durante el reintento.")
+    run.result = {**data, "screenplays": pages, "synopsis": "",
+                  "final_checks": editorial.issues(pages, editorial.get_brief(db, project))}
+    db.commit()
+    return {"remaining": sum(bool(p.get("error")) for p in pages)}
+
+
 @router.post("/{run_id}/apply")
 async def apply_wizard_results(
     run_id: UUID,
+    allow_partial: bool = False,
     current_user: schemas.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -444,14 +504,31 @@ async def apply_wizard_results(
 
     project = db.query(database.Project).filter(
         database.Project.id == wizard_run.project_id,
-        database.Project.owner_id == current_user.id
+        database.Project.owner_id == str(current_user.id)
     ).first()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
-    return apply_wizard_result_to_db(
-        db, project, wizard_run.phase, wizard_run.wizard_type, wizard_run.result or {}
-    )
+    db.refresh(wizard_run, with_for_update=True)
+    data = wizard_run.result or {}
+    if data.get("_applied"):
+        return data["_applied"]
+    config = dict(wizard_run.config or {})
+    candidate = data
+    if allow_partial and wizard_run.wizard_type == "script_writer_wizard":
+        pages = data.get("screenplays") or []
+        keys = config.get("source_ids") or []
+        if len(pages) != len(keys) or len(pages) != len(config.get("episodes", [])):
+            raise HTTPException(409, "No se puede identificar la selección parcial.")
+        good = [i for i,p in enumerate(pages) if not p.get("error")]
+        config["source_ids"] = [keys[i] for i in good]
+        config["episodes"] = [config["episodes"][i] for i in good]
+        candidate = {**data, "screenplays": [{**pages[i], "episode_index": n} for n,i in enumerate(good)], "synopsis": ""}
+    applied = apply_wizard_result_to_db(db, project, wizard_run.phase, wizard_run.wizard_type, candidate,
+                                         config=config, commit=False)
+    wizard_run.result = {**data, "_applied": applied}
+    db.commit()
+    return applied
 
 
 def apply_season_map_to_db(db: Session, season, result: dict) -> dict:
@@ -556,7 +633,7 @@ def apply_season_map_to_db(db: Session, season, result: dict) -> dict:
     }
 
 
-def apply_wizard_result_to_db(db: Session, project, phase: str, wizard_type: str, result: dict) -> dict:
+def apply_wizard_result_to_db(db: Session, project, phase: str, wizard_type: str, result: dict, *, config=None, commit=True) -> dict:
     """Apply wizard generation results to the database. Reusable by both the apply endpoint and YOLO fill."""
 
     # Idea wizard: update PhaseData fields directly
@@ -584,48 +661,43 @@ def apply_wizard_result_to_db(db: Session, project, phase: str, wizard_type: str
         existing.update(fields)
         phase_data.content = existing
         flag_modified(phase_data, "content")
-        db.commit()
+        if commit:
+            db.commit()
         return {"status": "success", "fields_updated": list(fields.keys())}
 
     items_created = 0
 
-    # Script writer wizard: store screenplays in ScreenplayContent + PhaseData
     if wizard_type == "script_writer_wizard":
-        screenplays = result.get("screenplays", [])
-        synopsis = result.get("synopsis", "")
-        if not screenplays:
-            return {"status": "success", "items_created": 0, "message": "No screenplays to apply"}
-
-        phase_data = db.query(database.PhaseData).filter(
-            database.PhaseData.project_id == project.id,
-            database.PhaseData.phase == phase,
-            database.PhaseData.subsection_key == "screenplay_editor"
-        ).first()
-        if not phase_data:
-            phase_data = database.PhaseData(
-                project_id=project.id,
-                phase=phase,
-                subsection_key="screenplay_editor",
-                content={},
-            )
-            db.add(phase_data)
-            db.flush()
-
-        phase_data.content = {"screenplays": screenplays, "synopsis": synopsis}
-        flag_modified(phase_data, "content")
-
-        for sp in screenplays:
-            sc = database.ScreenplayContent(
-                project_id=project.id,
-                content=sp.get("content", ""),
-                formatted_content=sp,
-            )
-            db.add(sc)
-
-        _mark_breakdown_stale(db, project.id)
-        _mark_shotlist_stale(db, project.id)
-        db.commit()
-        return {"status": "success", "items_created": len(screenplays)}
+        config = config or {}
+        scenes = result.get("screenplays")
+        scripts.validate(scenes, True)
+        count = len(scenes)
+        keys = config.get("source_ids") or []
+        if config.get("episodes") and count != len(config["episodes"]):
+            raise HTTPException(422, "La generación quedó incompleta.")
+        if keys:
+            lookup = {ep["source_id"]: ep for ep in _scene_episodes_for_regen(db, project.id)}
+            if (config.get("outline_hash") != scripts.digest(lookup) or len(keys) != count
+                    or [s.get("episode_index") for s in scenes] != list(range(count))):
+                raise HTTPException(409, "Cambió la selección o la escaleta.")
+            scenes = [{**s, "source_id": key} for s, key in zip(scenes, keys)]
+            if len(keys) < len(lookup):
+                scenes = scripts.merge_selection(scripts.current(db, project.id).get("screenplays", []), scenes, lookup)
+                positions = {key: i + 1 for i, key in enumerate(lookup)}
+                scenes = clean_generated_headings(
+                    scenes,
+                    positions=[positions[s["source_id"]] for s in scenes],
+                    only={i for i, s in enumerate(scenes) if s["source_id"] in keys},
+                    protected=editorial.get_brief(db, project).protect,
+                )
+        errors = editorial.issues(scenes, editorial.get_brief(db, project))
+        if errors:
+            raise HTTPException(409, " · ".join(errors))
+        pd = scripts.save(db, project.id, scenes, generated=True, base=config.get("base_revision"),
+                          origin="wizard", synopsis=result.get("synopsis", ""))
+        if commit:
+            db.commit()
+        return {"status": "success", "items_created": count, "revision": pd.content["revision"]}
 
     # Episode/scene wizard: create ListItem records
     if wizard_type == "scene_wizard":
@@ -668,7 +740,8 @@ def apply_wizard_result_to_db(db: Session, project, phase: str, wizard_type: str
 
     _mark_breakdown_stale(db, project.id)
     _mark_shotlist_stale(db, project.id)
-    db.commit()
+    if commit:
+        db.commit()
     return {"status": "success", "items_created": items_created}
 
 
@@ -694,7 +767,7 @@ def _scene_episodes_for_regen(db: Session, project_id) -> list:
     items = db.query(database.ListItem).filter(
         database.ListItem.phase_data_id == scenes_pd.id
     ).order_by(database.ListItem.sort_order).all()
-    return [{"item_type": li.item_type, **(li.content or {})} for li in items]
+    return [{"item_type": li.item_type, **(li.content or {}), "source_id": str(li.id)} for li in items]
 
 
 def _latest_script_wizard_config(db: Session, project_id) -> dict:
@@ -751,6 +824,7 @@ async def regenerate_scene(
         "custom_guidance": prior_config.get("custom_guidance", ""),
     }
 
+    editorial.configure(db, project, config)
     # Source continuity inputs from the stored screenplay_editor content.
     sp_pd = db.query(database.PhaseData).filter(
         database.PhaseData.project_id == project.id,
@@ -758,8 +832,17 @@ async def regenerate_scene(
         database.PhaseData.subsection_key == "screenplay_editor",
     ).first()
     sp_content = dict(sp_pd.content or {}) if sp_pd else {}
-    synopsis = sp_content.get("synopsis", "")
+    from ...utils.screenplay_split import render_document
     screenplays = sp_content.get("screenplays", [])
+    synopsis = render_document(screenplays[:request.episode_index])[-12000:]
+    if request.episode_index < len(screenplays) and screenplays[request.episode_index].get("source_id"):
+        source = screenplays[request.episode_index]["source_id"]
+        plan = next((item for item in episodes if item.get("source_id") == source), None)
+        if not plan:
+            raise HTTPException(409, "Cambió la escaleta.")
+        config["episodes"] = list(episodes)
+        config["episodes"][request.episode_index] = plan
+        config["_scene_number"] = episodes.index(plan) + 1
     prev_scene_text = ""
     if request.episode_index > 0 and request.episode_index - 1 < len(screenplays):
         prev_scene_text = (screenplays[request.episode_index - 1] or {}).get("content", "")
@@ -806,42 +889,16 @@ async def keep_scene_version(
             detail=f"episode_index {request.episode_index} out of range",
         )
 
-    new_slot = {
-        "title": request.title,
-        "content": request.content,
-        "episode_index": request.episode_index,
+    screenplays[request.episode_index] = {
+        **screenplays[request.episode_index], "title": request.title, "content": request.content,
     }
-    screenplays[request.episode_index] = new_slot
-    content["screenplays"] = screenplays  # leave content["synopsis"] untouched (D-49-05)
-    phase_data.content = content
-    flag_modified(phase_data, "content")
-
-    # Update the matching ScreenplayContent row. The batch-generate path appends
-    # rows and never deletes them (see apply_wizard_result_to_db), so a project
-    # that has been re-generated can hold duplicate rows per episode_index. Order
-    # NEWEST-first and take the most recent match so the kept version aligns with
-    # the latest generation that the breakdown/shotlist services also read — not a
-    # stale earlier row (WR-01). Prefer matching by the stored
-    # formatted_content.episode_index; fall back to stable ordering when no row
-    # carries the index (NO migration — D-49-03).
-    rows = db.query(database.ScreenplayContent).filter(
-        database.ScreenplayContent.project_id == project.id
-    ).order_by(
-        database.ScreenplayContent.created_at.desc(), database.ScreenplayContent.id.desc()
-    ).all()
-    target = next(
-        (r for r in rows if (r.formatted_content or {}).get("episode_index") == request.episode_index),
-        None,
+    brief = editorial.get_brief(db, project)
+    screenplays = clean_generated_headings(
+        screenplays, protected=brief.protect, only={request.episode_index}
     )
-    if target is None and request.episode_index < len(rows):
-        # rows is newest-first; index from the end to keep positional alignment
-        # with the original ascending order.
-        target = rows[len(rows) - 1 - request.episode_index]
-    if target is not None:
-        target.content = request.content
-        target.formatted_content = new_slot
-
-    _mark_breakdown_stale(db, project.id)
-    _mark_shotlist_stale(db, project.id)
+    failures = set(editorial.issues(screenplays, brief)) - set(editorial.issues(content.get("screenplays", []), brief))
+    if failures:
+        raise HTTPException(409, " · ".join(sorted(failures)))
+    scripts.save(db, project.id, screenplays, base=request.base_revision or "", generated=True, origin="compare")
     db.commit()
     return {"status": "success", "episode_index": request.episode_index}

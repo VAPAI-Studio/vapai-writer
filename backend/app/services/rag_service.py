@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text as sql_text
 
 from .embedding_service import embedding_service
-from ..models.database import Concept, ConceptRelationship, AgentBook
+from ..models.database import BookStatus, Concept, ConceptRelationship, AgentBook
 from ..config import settings
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,8 @@ class RAGService:
         scored = []
         section_key = section_type.upper()
         for concept in concepts:
+            if concept.book.status != BookStatus.COMPLETED or (concept.book.metadata_ or {}).get("active") is False:
+                continue
             relevance = (concept.section_relevance or {}).get(section_key, 0.0)
             if relevance > 0.2:  # Only include concepts with meaningful relevance
                 scored.append((concept, relevance))
@@ -99,7 +101,8 @@ class RAGService:
         for rel in relationships:
             source = db.query(Concept).filter(Concept.id == rel.source_concept_id).first()
             target = db.query(Concept).filter(Concept.id == rel.target_concept_id).first()
-            if source and target:
+            if source and target and all(c.book.status == BookStatus.COMPLETED and
+                                         (c.book.metadata_ or {}).get("active") is not False for c in (source, target)):
                 result.append({
                     "source": source.name,
                     "target": target.name,
@@ -137,8 +140,8 @@ class RAGService:
                        b.title as book_title, b.author as book_author
                 FROM book_chunks bc
                 JOIN books b ON bc.book_id = b.id
-                WHERE bc.book_id = ANY(CAST(:book_ids AS uuid[]))
-                  AND bc.concept_ids ?| :concept_ids
+                WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true' AND bc.book_id = ANY(CAST(:book_ids AS uuid[]))
+                  AND CAST(bc.concept_ids AS jsonb) ?| :concept_ids
                   AND bc.is_deleted IS NOT TRUE
                 LIMIT :top_k
             """),
@@ -169,6 +172,7 @@ class RAGService:
         db: Session = None,
         top_k_concepts: int = 5,
         top_k_chunks: int = 4,
+        source: str = "",
     ) -> Dict:
         """Mode 2: Semantic search across concepts and chunks for chat follow-ups.
 
@@ -186,13 +190,19 @@ class RAGService:
                            c.examples, c.actionable_questions, c.tags,
                            1 - (c.embedding <=> CAST(:embedding AS vector)) as similarity
                     FROM concepts c
-                    WHERE c.tags ?| :tags
+                    JOIN books b ON c.book_id = b.id
+                WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
+                      AND (:source = '' OR b.title = :source)
+                  AND (cardinality(CAST(:tags AS text[]))=0 OR EXISTS (
+                      SELECT 1 FROM jsonb_array_elements_text(CAST(c.tags AS jsonb)) raw(tag)
+                      WHERE regexp_replace(lower(tag), '^(from|teaching): *', '') = ANY(CAST(:tags AS text[]))))
                       AND c.embedding IS NOT NULL
                     ORDER BY c.embedding <=> CAST(:embedding AS vector)
                     LIMIT :top_k
                 """),
                 {
                     "embedding": str(query_embedding),
+                    "source": source.strip(),
                     "tags": tags_filter,
                     "top_k": top_k_concepts,
                 },
@@ -205,13 +215,21 @@ class RAGService:
                            1 - (bc.embedding <=> CAST(:embedding AS vector)) as similarity
                     FROM book_chunks bc
                     JOIN books b ON bc.book_id = b.id
-                    WHERE bc.embedding IS NOT NULL
+                    WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
+                      AND (:source = '' OR b.title = :source)
+                      AND (cardinality(CAST(:tags AS text[]))=0 OR EXISTS (
+                         SELECT 1 FROM concepts c, jsonb_array_elements_text(CAST(c.tags AS jsonb)) raw(tag)
+                         WHERE c.book_id = b.id AND CAST(bc.concept_ids AS jsonb) ? CAST(c.id AS text)
+                         AND regexp_replace(lower(tag), '^(from|teaching): *', '') = ANY(CAST(:tags AS text[]))))
+                      AND bc.embedding IS NOT NULL
                       AND bc.is_deleted IS NOT TRUE
                     ORDER BY bc.embedding <=> CAST(:embedding AS vector)
                     LIMIT :top_k
                 """),
                 {
                     "embedding": str(query_embedding),
+                    "source": source.strip(),
+                    "tags": tags_filter,
                     "top_k": top_k_chunks,
                 },
             )
@@ -233,13 +251,17 @@ class RAGService:
                            c.examples, c.actionable_questions, c.tags,
                            1 - (c.embedding <=> CAST(:embedding AS vector)) as similarity
                     FROM concepts c
-                    WHERE c.book_id = ANY(CAST(:book_ids AS uuid[]))
+                    JOIN books b ON c.book_id = b.id
+                    WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
+                      AND (:source = '' OR b.title = :source)
+                      AND c.book_id = ANY(CAST(:book_ids AS uuid[]))
                       AND c.embedding IS NOT NULL
                     ORDER BY c.embedding <=> CAST(:embedding AS vector)
                     LIMIT :top_k
                 """),
                 {
                     "embedding": str(query_embedding),
+                    "source": source.strip(),
                     "book_ids": book_ids,
                     "top_k": top_k_concepts,
                 },
@@ -252,7 +274,8 @@ class RAGService:
                            1 - (bc.embedding <=> CAST(:embedding AS vector)) as similarity
                     FROM book_chunks bc
                     JOIN books b ON bc.book_id = b.id
-                    WHERE bc.book_id = ANY(CAST(:book_ids AS uuid[]))
+                    WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
+                      AND (:source = '' OR b.title = :source) AND bc.book_id = ANY(CAST(:book_ids AS uuid[]))
                       AND bc.embedding IS NOT NULL
                       AND bc.is_deleted IS NOT TRUE
                     ORDER BY bc.embedding <=> CAST(:embedding AS vector)
@@ -260,6 +283,7 @@ class RAGService:
                 """),
                 {
                     "embedding": str(query_embedding),
+                    "source": source.strip(),
                     "book_ids": book_ids,
                     "top_k": top_k_chunks,
                 },
@@ -308,7 +332,11 @@ class RAGService:
                        c.examples, c.actionable_questions, c.section_relevance,
                        c.tags, c.quality_score
                 FROM concepts c
-                WHERE c.tags ?| :tags
+                JOIN books b ON c.book_id = b.id
+                WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
+                  AND (cardinality(CAST(:tags AS text[]))=0 OR EXISTS (
+                      SELECT 1 FROM jsonb_array_elements_text(CAST(c.tags AS jsonb)) raw(tag)
+                      WHERE regexp_replace(lower(tag), '^(from|teaching): *', '') = ANY(CAST(:tags AS text[]))))
                   AND (c.quality_score IS NULL OR c.quality_score >= :threshold)
                 ORDER BY c.quality_score DESC NULLS LAST
                 LIMIT :top_k
@@ -341,10 +369,10 @@ class RAGService:
         """Return all unique concept tags from the library's processed books."""
         result = db.execute(
             sql_text("""
-                SELECT DISTINCT jsonb_array_elements_text(c.tags) as tag
+                SELECT DISTINCT jsonb_array_elements_text(CAST(c.tags AS jsonb)) as tag
                 FROM concepts c
                 JOIN books b ON c.book_id = b.id
-                WHERE b.status = 'completed'
+                WHERE b.status = 'completed' AND COALESCE(b.metadata->>'active','true') = 'true'
                 ORDER BY tag
             """),
         )

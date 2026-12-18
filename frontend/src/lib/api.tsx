@@ -612,13 +612,30 @@ export const api = {
     return response.json();
   },
 
+  async refreshSynopsis(id: string): Promise<void> {
+    const response = await authFetch(API_BASE_URL + '/projects/' + id + '/episode-summary', {
+      method: 'POST', headers: getHeaders(),
+    });
+    if (!response.ok) throw new Error('La sinopsis sigue pendiente. El guion se conservó.');
+  },
+
+  async editorial<T>(id:string, path:string, body?:unknown):Promise<T>{
+    const response = await authFetch(API_BASE_URL+'/projects/'+id+'/editorial'+path, {
+      method:body===undefined?'GET':path==='/brief'?'PUT':'POST',
+      headers:getHeaders(), body:JSON.stringify(body)
+    });
+    const data = await response.json();
+    if(!response.ok) throw new Error(typeof data.detail==='string'?data.detail:'Revisá los datos del encargo.');
+    return data;
+  },
+
   async updateSubsectionData(projectId: string, phase: string, subsectionKey: string, content: Record<string, any>): Promise<PhaseDataResponse> {
     const response = await authFetch(`${API_BASE_URL}/phase-data/${projectId}/${phase}/${subsectionKey}`, {
       method: 'PATCH',
       headers: getHeaders(),
       body: JSON.stringify({ content })
     });
-    if (!response.ok) throw new Error('Failed to update subsection data');
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Failed to update subsection data');
     return response.json();
   },
 
@@ -884,12 +901,19 @@ export const api = {
     return response.json();
   },
 
-  async applyWizardResults(runId: string): Promise<Record<string, any>> {
-    const response = await authFetch(`${API_BASE_URL}/wizards/${runId}/apply`, {
+  async retryFailed(runId: string) {
+    const response = await authFetch(API_BASE_URL+'/wizards/'+runId+'/retry-failed', {method:'POST',headers:getHeaders()});
+    const data = await response.json();
+    if(!response.ok) throw new Error(data.detail || 'Falló el reintento.');
+    return data;
+  },
+
+  async applyWizardResults(runId: string, partial=false): Promise<Record<string, any>> {
+    const response = await authFetch(`${API_BASE_URL}/wizards/${runId}/apply${partial ? "?allow_partial=true" : ""}`, {
       method: 'POST',
       headers: getHeaders()
     });
-    if (!response.ok) throw new Error('Failed to apply wizard results');
+    if (!response.ok) throw new Error((await response.json()).detail || 'No se pudo aplicar la propuesta.');
     return response.json();
   },
 
@@ -942,6 +966,16 @@ export const api = {
       headers: getHeaders(),
     });
     if (!response.ok) throw new Error('Failed to resume book');
+  },
+
+  async activateEdition(id: string): Promise<void> {
+    const response = await authFetch(`${API_BASE_URL}/books/${id}/activate`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!response.ok) throw new Error(response.status === 403
+      ? 'Solo un administrador puede cambiar la edición activa.'
+      : 'No se pudo activar esta edición. Actualizá la biblioteca.');
   },
 
   async retryBook(id: string): Promise<void> {

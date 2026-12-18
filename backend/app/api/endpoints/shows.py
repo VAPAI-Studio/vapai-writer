@@ -10,8 +10,9 @@ from ..dependencies import get_db, get_current_user
 from ...exceptions import NotFoundException
 from ...templates import get_template, get_template_subsections
 from ...services.vapai_service import vapai_service
+from ...services.screenplays import begin_delivery, read_document, current
 from ...services.world_brief import require_studio_eligible
-from ...services.template_ai_service import _read_episode_text_by_index, template_ai_service
+from ...services.template_ai_service import template_ai_service
 
 router = APIRouter()
 
@@ -369,12 +370,17 @@ async def send_series_to_vapai(
         {
             "episode_number": ep.episode_number or (i + 1),
             "title": ep.title,
-            "fountain_text": _read_episode_text_by_index(db, ep.id),
+            "fountain_text": read_document(db, ep.id, verify=True),
             "vapai_episode_id": ep.vapai_episode_id,
         }
         for i, ep in enumerate(episode_projects)
     ]
 
+    receipt, done = begin_delivery(db, episode_projects[0], "show:" + str(show.id),
+        [show.title, _build_bible_text(show), [[str(ep.id), current(db, ep.id).get("revision"),
+        page["title"], page["episode_number"], page["fountain_text"]] for ep, page in zip(episode_projects, episodes_payload)]])
+    if done is not None:
+        return done
     result = await vapai_service.send_series(
         series_title=show.title,
         bible_text=_build_bible_text(show),
@@ -382,6 +388,7 @@ async def send_series_to_vapai(
         existing_project_id=show.vapai_project_id,
     )
 
+    receipt.payload = {**receipt.payload, "result": result}
     # Persist linkage: the series project on the show, and each episode's vapai
     # ids on its Project (keeps per-episode and per-series re-send consistent).
     show.vapai_project_id = result["vapai_project_id"]

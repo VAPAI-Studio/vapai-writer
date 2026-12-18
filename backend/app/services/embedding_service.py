@@ -7,6 +7,7 @@ from typing import List
 from openai import AsyncOpenAI, RateLimitError
 
 from ..config import settings
+from .usage_budget import reserve
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ class EmbeddingService:
     @property
     def client(self) -> AsyncOpenAI:
         if self._client is None:
-            self._client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+            self._client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY, max_retries=0)
         return self._client
 
     async def embed_text(self, text: str) -> List[float]:
@@ -36,10 +37,9 @@ class EmbeddingService:
             self._cache.move_to_end(cache_key)
             return self._cache[cache_key]
 
-        response = await self.client.embeddings.create(
-            model=self.model,
-            input=text,
-        )
+        with reserve(self.model, text, 0) as record:
+            response = await self.client.embeddings.create(model=self.model, input=text)
+            record(response)
         embedding = response.data[0].embedding
 
         self._cache[cache_key] = embedding
@@ -59,10 +59,9 @@ class EmbeddingService:
 
             for attempt in range(5):
                 try:
-                    response = await self.client.embeddings.create(
-                        model=self.model,
-                        input=batch,
-                    )
+                    with reserve(self.model, batch, 0) as record:
+                        response = await self.client.embeddings.create(model=self.model, input=batch)
+                        record(response)
                     batch_embeddings = [item.embedding for item in response.data]
                     all_embeddings.extend(batch_embeddings)
                     break

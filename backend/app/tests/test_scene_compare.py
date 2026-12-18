@@ -504,12 +504,12 @@ def test_keep_scene_version_updates_newest_duplicate_row(
         ).all()
         if (r.formatted_content or {}).get("episode_index") == 1
     ]
-    # The NEWEST row was updated; the older duplicate was left untouched.
-    by_id = {r.id: r for r in ep1_rows}
-    assert by_id[newer_id].content == "KEPT BODY"
-    older = [r for r in ep1_rows if r.id != newer_id]
-    assert len(older) == 1
-    assert older[0].content == "OLD BODY 2"
+    # A single live row, both legacy variants recoverable in the snapshot.
+    assert [r.content for r in ep1_rows] == ["KEPT BODY"]
+    archived = db_session.query(database.WriterRecord).filter_by(project_id=project.id, kind="revision").all()
+    legacy = next(r.payload for r in archived if r.payload["origin"] == "legacy")
+    assert any(row["id"] == str(newer_id) for row in legacy["legacy_rows"])
+    assert any(row["content"] == "OLD BODY 2" for row in legacy["legacy_rows"])
 
 
 def test_keep_scene_version_positional_fallback_targets_correct_episode(
@@ -566,11 +566,11 @@ def test_keep_scene_version_positional_fallback_targets_correct_episode(
     ).order_by(
         database.ScreenplayContent.created_at.desc(), database.ScreenplayContent.id.desc()
     ).all()
-    # rows is newest-first == [ep1, ep0]. Episode 0 (the end row) got the edit;
-    # episode 1 (the newest row) was left untouched.
-    assert rows[1].content == "KEPT EP0 BODY"          # ep0 updated
-    assert rows[1].formatted_content["title"] == "Kept Ep0"
-    assert rows[0].content == "LEGACY BODY 1"          # ep1 NOT clobbered
+    by_index = {r.formatted_content["episode_index"]: r.content for r in rows}
+    assert by_index == {0: "KEPT EP0 BODY", 1: "OLD BODY 2"}
+    legacy = next(r.payload for r in db_session.query(database.WriterRecord).filter_by(project_id=project.id)
+                  if r.payload.get("origin") == "legacy")
+    assert any(row["content"] == "LEGACY BODY 1" for row in legacy["legacy_rows"])
 
     # PhaseData screenplays[0] also updated; screenplays[1] untouched.
     pd = db_session.query(database.PhaseData).filter(

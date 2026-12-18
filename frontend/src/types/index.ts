@@ -115,6 +115,8 @@ export interface ReviewResponse {
 export type BookStatus = 'pending' | 'extracting' | 'analyzing' | 'embedding' | 'completed' | 'failed' | 'paused';
 
 export interface Book {
+  active?: boolean;
+  index_entries?: number;
   id: string;
   title: string;
   author: string | null;
@@ -699,6 +701,7 @@ export type SocraticCurrent =
   | { status: 'cooldown'; cooldown_seconds: number; last_answered: SocraticQuestion | null };
 
 export interface KeepSceneVersionRequest {
+  base_revision?: string;
   project_id: string;
   phase: string;
   episode_index: number;

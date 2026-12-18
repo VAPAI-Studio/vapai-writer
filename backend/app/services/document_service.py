@@ -47,17 +47,57 @@ class DocumentService:
         from ebooklib import epub
         from bs4 import BeautifulSoup
 
+        import posixpath
+        from urllib.parse import unquote, urldefrag
+        from collections import defaultdict
+        from bs4 import NavigableString
+
         book = epub.read_epub(file_path)
+        toc = defaultdict(list)
+
+        def collect(entries):
+            for entry in entries:
+                item, children = entry if isinstance(entry, tuple) else (entry, [])
+                href, anchor = urldefrag(unquote(getattr(item, "href", "") or ""))
+                if href and getattr(item, "title", ""):
+                    toc[posixpath.normpath(href)].append((anchor, item.title.strip()))
+                collect(children)
+
+        collect(book.toc)
+        docs = list(book.get_items_of_type(ebooklib.ITEM_DOCUMENT))
+        order = {key: i for i, (key, _) in enumerate(book.spine)}
         chapters = []
-        for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
+        for item in sorted(docs, key=lambda it: order.get(it.id, len(order))):
+            name = posixpath.normpath(item.get_name())
             soup = BeautifulSoup(item.get_content(), "html.parser")
-            text = soup.get_text(separator="\n", strip=True)
-            if text.strip():
-                title = item.get_name() or ""
-                heading = soup.find(["h1", "h2", "h3"])
-                if heading:
-                    title = heading.get_text(strip=True)
-                chapters.append({"text": text, "chapter_title": title})
+            root = soup.body or soup
+            for node in root.find_all(["script", "style", "nav"]):
+                node.decompose()
+            markers = {}
+            title, anchor = "", ""
+            for ref, label in toc.get(name, []):
+                node = root.find(id=ref) or root.find("a", attrs={"name": ref}) if ref else None
+                if node is not None:
+                    markers[id(node)] = (ref, label)
+                elif not title:
+                    title, anchor = label, ref
+            heading = root.find(["h1", "h2", "h3"])
+            title = title or (heading.get_text(strip=True) if heading else name)
+            parts = []
+
+            def flush():
+                if parts:
+                    chapters.append({"text": "\n".join(parts), "chapter_title": title[:500],
+                                     "location": name + ("#" + anchor if anchor else "")})
+                    parts.clear()
+
+            for node in root.descendants:
+                if id(node) in markers:
+                    flush()
+                    anchor, title = markers[id(node)]
+                if type(node) is NavigableString and str(node).strip():
+                    parts.append(str(node).strip())
+            flush()
         return chapters
 
     def extract_text_from_txt(self, file_path: str) -> List[Dict]:

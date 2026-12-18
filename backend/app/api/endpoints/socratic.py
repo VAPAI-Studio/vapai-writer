@@ -82,7 +82,9 @@ async def get_current_question(
     bible = build_bible_context(db, project)
     answers_block = socratic_service.socratic_answers_context(db, project.id)
     extra = "\n\n".join(b for b in (bible, answers_block) if b) or None
+    from ...services.screenplays import read_document
     script_context = _get_project_context(db, project, bible_context=extra)
+    script_context += "\n" + read_document(db, project.id)
 
     q = await socratic_service.generate_question(db, project, script_context)
     return {"status": "new", "question": _serialize(q)}

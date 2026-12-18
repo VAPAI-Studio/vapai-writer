@@ -7,11 +7,11 @@ using a FIXED judge model so you compare screenplays, not judges:
 
   BASELINE : ANTHROPIC_MODEL=claude-sonnet-4-6, temperature 0.7, no quality loop
              (approximates the pre-improvement single-pass pipeline)
-  IMPROVED : ANTHROPIC_MODEL=claude-opus-4-8, adaptive thinking + effort,
+  IMPROVED : ANTHROPIC_MODEL=claude-opus-5-5, adaptive thinking + effort,
              per-scene critique+rewrite and the whole-script polish pass
 
 The judge is the rubric in template_ai_service._critique_scene, always run on
-claude-opus-4-8 so both variants are scored by the same evaluator.
+claude-opus-5-5 so both variants are scored by the same evaluator.
 
 This is a STANDALONE script (not a pytest test) — it makes real, paid API calls.
 Run it manually:
@@ -20,7 +20,7 @@ Run it manually:
     PYTHONPATH=. venv/bin/python scripts/eval_screenplay.py
     # options:
     PYTHONPATH=. venv/bin/python scripts/eval_screenplay.py --baseline-model claude-sonnet-4-6 \
-        --improved-model claude-opus-4-8 --judge-model claude-opus-4-8
+        --improved-model claude-opus-5-5 --judge-model claude-opus-5-5
 
 Reads ANTHROPIC_API_KEY from backend/.env (or the environment). The .env
 ANTHROPIC_MODEL is ignored — each variant sets its own model.
@@ -173,8 +173,8 @@ def _print_table(baseline_means, baseline_overall, improved_means, improved_over
 async def main():
     ap = argparse.ArgumentParser(description="A/B screenplay quality eval")
     ap.add_argument("--baseline-model", default="claude-sonnet-4-6")
-    ap.add_argument("--improved-model", default="claude-opus-4-8")
-    ap.add_argument("--judge-model", default="claude-opus-4-8")
+    ap.add_argument("--improved-model", default="claude-opus-5-5")
+    ap.add_argument("--judge-model", default="claude-opus-5-5")
     ap.add_argument("--dump", action="store_true",
                     help="print the full generated scenes for both variants "
                          "(the rubric can saturate near 5/5 — read the pages too)")

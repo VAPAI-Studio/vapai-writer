@@ -38,7 +38,7 @@ def _scene_writer(content, title="A Scene"):
 
 
 def _make_config(num_scenes):
-    return {"episodes": [{"summary": f"Scene {i + 1} summary"} for i in range(num_scenes)]}
+    return {"auto_rewrite": True, "episodes": [{"summary": f"Scene {i + 1} summary"} for i in range(num_scenes)]}
 
 
 def _run(config):

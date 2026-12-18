@@ -1,4 +1,7 @@
 import asyncio
+from pathlib import Path
+import hashlib
+from .reference_catalog import index_entries
 import logging
 import os
 from datetime import datetime, timezone
@@ -47,7 +50,13 @@ class BookProcessingService:
             _active_tasks[str(book_id)] = current_task
 
         try:
-            if start_chapter == 0:
+            fingerprint = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
+            metadata = dict(book.metadata_ or {})
+            if metadata.get("sha256", fingerprint) != fingerprint:
+                raise ValueError("La edición cambió. Subí un archivo nuevo.")
+            metadata.update(sha256=fingerprint, extractor="writer-2")
+            book.metadata_ = metadata
+            if start_chapter == 0 and not book.total_chunks:
                 # ── Step 1: Extract text ──
                 self._update_status(book, BookStatus.EXTRACTING, "Extracting text from document", db, progress=5)
                 pages = document_service.extract_text(file_path, book.file_type)
@@ -56,6 +65,22 @@ class BookProcessingService:
                     raise ValueError("No text could be extracted from the document")
 
                 logger.info(f"Extracted {len(pages)} pages/sections from {book.filename}")
+
+                # Recognized thesauri stay in the reference index. Never send
+                # them through embedding or concept extraction first.
+                entries = index_entries(book.title, pages)
+                if entries or metadata.get("index_only"):
+                    if not entries:
+                        raise ValueError("No se reconoció el índice. Revisá el título y la edición del EPUB.")
+                    book.metadata_ = {**metadata, "index":entries, "index_only":True}
+                    book.status = BookStatus.COMPLETED
+                    book.total_concepts = book.total_chunks = 0
+                    book.chapters_processed = book.chapters_total = len(entries)
+                    book.processed_at = datetime.now(timezone.utc)
+                    book.processing_step = "Índice de consulta"
+                    book.progress = 100
+                    db.commit()
+                    return
 
                 # ── Step 2: Create raw chunks + embeddings ──
                 self._update_status(book, BookStatus.EMBEDDING, "Creating text chunks and embeddings", db, progress=8)
@@ -92,7 +117,11 @@ class BookProcessingService:
             # ── Step 3: Extract knowledge graph ──
             self._update_status(book, BookStatus.ANALYZING, "Extracting knowledge graph", db, progress=book.progress)
 
-            chapters = document_service.split_into_chapters(pages)
+            entries = index_entries(book.title, pages)
+            metadata["index"] = entries
+            # Thesaurus entries are searchable references, not hundreds of separate theories.
+            indexed = {e["location"] for e in entries}
+            chapters = document_service.split_into_chapters([p for p in pages if p.get("location") not in indexed])
             chapters_total = len(chapters)
 
             # Set total on first pass; preserve on resume
@@ -102,9 +131,11 @@ class BookProcessingService:
 
             logger.info(f"Processing {chapters_total} chapters (starting at {start_chapter})")
 
-            all_concepts = []
-            all_relationships = []
-            all_raw_snippets = []
+            checkpoints = metadata.get("checkpoints", [])[:start_chapter]
+            start_chapter = len(checkpoints)
+            all_concepts = [c for saved in checkpoints for c in saved["concepts"]]
+            all_relationships = [r for saved in checkpoints for r in saved["relationships"]]
+            all_raw_snippets = [s for saved in checkpoints for s in saved["snippets"]]
 
             try:
                 for idx, chapter in enumerate(chapters):
@@ -125,6 +156,8 @@ class BookProcessingService:
                         s["chapter_title"] = chapter_title
                     all_raw_snippets.extend(chapter_result.get("snippets", []))
 
+                    checkpoints.append({key: chapter_result.get(key, []) for key in ("concepts", "relationships", "snippets")})
+                    book.metadata_ = {**metadata, "checkpoints": list(checkpoints)}
                     # Update per-chapter progress
                     book.chapters_processed = idx + 1
                     book.progress = 10 + int(75 * (book.chapters_processed / chapters_total))
@@ -182,7 +215,7 @@ class BookProcessingService:
 
             # ── Step 5: Store relationships ──
             book.progress = 97
-            db.commit()
+            db.flush()
 
             for rel_data in all_relationships:
                 source = concept_name_to_db.get(rel_data["source"])
@@ -226,7 +259,7 @@ class BookProcessingService:
                     )
                     db.add(db_snippet)
 
-                db.commit()
+                db.flush()
                 logger.info(f"Persisted {len(all_raw_snippets)} snippets for book {book_id}")
 
             # ── Step 7: Link chunks to concepts ──
@@ -240,6 +273,7 @@ class BookProcessingService:
                     db_chunk.concept_ids = linked_ids
 
             # ── Finalize ──
+            book.metadata_ = {k:v for k,v in metadata.items() if k != "checkpoints"}
             book.status = BookStatus.COMPLETED
             book.total_concepts = len(all_concepts)
             book.processed_at = datetime.now(timezone.utc)
@@ -256,6 +290,7 @@ class BookProcessingService:
             )
 
         except asyncio.CancelledError:
+            db.rollback()
             # Cancelled outside the chapter loop (e.g. during embedding)
             logger.info(f"Book {book_id} cancelled during embedding — saving PAUSED state")
             book = db.query(Book).filter(Book.id == book_id).first()
@@ -267,6 +302,7 @@ class BookProcessingService:
             return
 
         except Exception as e:
+            db.rollback()
             logger.error(f"Error processing book {book_id}: {e}", exc_info=True)
             book = db.query(Book).filter(Book.id == book_id).first()
             if book:
@@ -322,17 +358,14 @@ class BookProcessingService:
                 logger.error(f"retry_book: book {book_id} not found")
                 return
 
-            # Delete existing extracted data — preserve user-created snippets
-            db.query(BookChunk).filter(
-                BookChunk.book_id == book.id,
-                BookChunk.is_user_created == False,
-            ).delete(synchronize_session=False)
-            db.query(Concept).filter(Concept.book_id == book.id).delete()
-            # Delete all AI-generated snippets — they will be recreated by reprocessing
-            db.query(Snippet).filter(
-                Snippet.book_id == str(book.id)
-            ).delete(synchronize_session=False)
-
+            if book.status not in (BookStatus.PAUSED, BookStatus.FAILED):
+                return
+            # Resume a checkpoint without destroying the previous successful edition.
+            if (book.metadata_ or {}).get("checkpoints"):
+                path = os.path.join(settings.UPLOAD_DIR, owner_id, book.filename)
+                await self.process_book(book.id, path, db, start_chapter=book.chapters_processed)
+                return
+            db.query(BookChunk).filter_by(book_id=book.id, is_user_created=False).delete(synchronize_session=False)
             # Reset counters
             book.status = BookStatus.PENDING
             book.chapters_total = 0

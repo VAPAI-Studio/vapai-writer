@@ -19,7 +19,7 @@ STANDALONE script — real, paid API calls. Requires the local docker DB up
     PYTHONPATH=. venv/bin/python scripts/eval_doctrine_ab.py
     # options:
     PYTHONPATH=. venv/bin/python scripts/eval_doctrine_ab.py \
-        --model claude-opus-4-8 --judge-model claude-opus-4-8 \
+        --model claude-opus-5-5 --judge-model claude-opus-5-5 \
         --template short_movie --dump
 
 Caveat (same as eval_screenplay.py): the rubric can saturate near 5/5. When
@@ -74,9 +74,9 @@ def _loop_activity(result):
 
 async def main():
     ap = argparse.ArgumentParser(description="A/B doctrine-in-generation eval")
-    ap.add_argument("--model", default="claude-opus-4-8",
+    ap.add_argument("--model", default="claude-opus-5-5",
                     help="generator model for BOTH variants")
-    ap.add_argument("--judge-model", default="claude-opus-4-8")
+    ap.add_argument("--judge-model", default="claude-opus-5-5")
     ap.add_argument("--template", default="short_movie",
                     help="template id whose format doctrine to load")
     ap.add_argument("--dump", action="store_true",

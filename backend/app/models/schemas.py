@@ -167,6 +167,8 @@ class MagicLinkResponse(BaseModel):
 # ============================================================
 
 class BookResponse(BaseModel):
+    active: bool = True
+    index_entries: int = 0
     id: UUID
     title: str
     author: Optional[str] = None
@@ -598,6 +600,7 @@ class RegenerateSceneResponse(BaseModel):
 
 
 class KeepSceneVersionRequest(BaseModel):
+    base_revision: Optional[str] = None
     """Request to persist a chosen scene version into screenplays[episode_index]."""
     project_id: UUID
     phase: str = "write"

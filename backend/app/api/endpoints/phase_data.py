@@ -6,7 +6,7 @@ import tempfile
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
-from typing import List, Dict
+from typing import List
 from uuid import UUID
 
 from ...models import schemas, database
@@ -219,6 +219,18 @@ async def update_subsection_data(
     db: Session = Depends(get_db)
 ):
     """Update content for a specific subsection (merge into existing JSONB)."""
+    if phase == "write" and subsection_key == "screenplay_editor":
+        _verify_project_ownership(db, project_id, current_user.id)
+        forbidden = {"revision", "approved_revision", "synopsis_stale", "synopsis_revision"}
+        if forbidden.intersection(update.content):
+            raise HTTPException(422, "La revisión se administra desde el historial.")
+        if "screenplays" in update.content:
+            from ...services.screenplays import save
+            data = save(db, project_id, update.content["screenplays"], base=update.content.get("base_revision") or "",
+                        note=update.content.get("editorial_note"))
+            db.commit()
+            db.refresh(data)
+            return data
     _verify_project_ownership(db, project_id, current_user.id)
 
     data = db.query(database.PhaseData).filter(
@@ -246,34 +258,6 @@ async def update_subsection_data(
     existing.update(update.content)
     data.content = existing
     flag_modified(data, "content")
-
-    # Screenplay-scoped reconcile (D-54-05): only for the manual screenplay-save
-    # path. Idempotently REPLACE this project's ScreenplayContent rows from the
-    # saved screenplays (delete-then-recreate) so repeated saves never accumulate
-    # duplicates and so the breakdown extraction (which reads ScreenplayContent)
-    # sees the hand-written scenes. This is NOT applied to any other subsection --
-    # the generic PATCH must never create ScreenplayContent rows for arbitrary
-    # subsections (design constraint, covered by a test). Staleness is already
-    # handled by the generic phase-in-*_SENSITIVE_PHASES calls below (phase=="write"
-    # is in both sets), so it is NOT duplicated here.
-    if phase == "write" and subsection_key == "screenplay_editor":
-        # Reconcile ScreenplayContent ONLY when this request actually carried the
-        # screenplays key (the caller is authoritative for screenplays). If the key
-        # is present we delete-then-recreate unconditionally — including the empty
-        # case, so emptying a screenplay also clears its stale rows (WR-02). If the
-        # key is absent, leave existing rows untouched (the PATCH touched something
-        # else in screenplay_editor content).
-        if "screenplays" in (update.content or {}):
-            screenplays = update.content.get("screenplays") or []
-            db.query(database.ScreenplayContent).filter(
-                database.ScreenplayContent.project_id == str(project_id)
-            ).delete(synchronize_session=False)
-            for sp in screenplays:
-                db.add(database.ScreenplayContent(
-                    project_id=str(project_id),
-                    content=sp.get("content", ""),
-                    formatted_content=sp,
-                ))
 
     if phase in BREAKDOWN_SENSITIVE_PHASES:
         _mark_breakdown_stale(db, project_id)
@@ -309,6 +293,8 @@ async def import_screenplay_file(
 
     _verify_project_ownership(db, project_id, current_user.id)
 
+    from ...services.screenplays import current
+    base = current(db, project_id).get("revision", "")
     ext = os.path.splitext(file.filename or "")[1].lower()
     file_type = _IMPORT_EXTENSIONS.get(ext)
     if not file_type:
@@ -347,7 +333,7 @@ async def import_screenplay_file(
         project_id,
         "write",
         "screenplay_editor",
-        schemas.PhaseDataUpdate(content={"screenplays": screenplays}),
+        schemas.PhaseDataUpdate(content={"screenplays": screenplays, "base_revision": base}),
         current_user,
         db,
     )

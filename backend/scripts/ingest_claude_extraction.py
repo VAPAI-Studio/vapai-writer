@@ -23,7 +23,7 @@ Input JSON schema:
   "chunks": [{content, chapter_title?, page_number?}]        # optional
 }
 
-Re-running with the same title replaces the previous ingestion (delete+insert).
+Re-running stages a separate edition. Existing books stay available.
 """
 
 import asyncio
@@ -48,15 +48,11 @@ async def ingest(path: str) -> None:
 
     db = SessionLocal()
     try:
-        # Replace any previous ingestion of the same title (cascade wipes
-        # chunks/concepts/relationships/snippets).
-        prev = db.query(Book).filter(
-            Book.owner_id == OWNER_ID, Book.title == data["title"]
-        ).first()
-        if prev:
-            print(f"— reemplazando ingesta previa de '{data['title']}'")
-            db.delete(prev)
-            db.commit()
+        import hashlib
+        fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        existing = db.query(Book).filter(Book.title == data["title"]).all()
+        if any((b.metadata_ or {}).get("extraction_sha256") == fingerprint for b in existing):
+            return
 
         concepts = [
             c for c in data.get("concepts", [])
@@ -68,6 +64,7 @@ async def ingest(path: str) -> None:
 
         book = Book(
             owner_id=OWNER_ID,
+            metadata_={"active": not existing, "extraction_sha256": fingerprint},
             title=data["title"],
             author=data.get("author"),
             filename=data.get("filename", f"{data['title']}.{data.get('file_type', 'pdf')}"),

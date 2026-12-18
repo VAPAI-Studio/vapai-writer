@@ -1,106 +1,58 @@
-"""Post-ingestion validation of the book library (Phase 1 close-out).
+"""Read-only Writer library & retrieval audit. Run from backend as a module."""
 
-Run INSIDE the backend container (needs the docker network to reach the DB):
-    docker exec screenwriting-assistant-backend-1 python scripts/validate_library.py
-
-Checks, per completed book: concept count, avg quality, format-tag coverage.
-Then a retrieval dry-run per format: the top doctrine concepts for each format
-tag must come from that format's books (no cross-format pollution).
-"""
-
-import sys
-
-from app.db import SessionLocal
+from collections import Counter, defaultdict
 from sqlalchemy import text
+from app.db import SessionLocal
+from app.models.database import Book, BookChunk, Concept, Snippet
+from app.services import doctrine_service as ds
 
-OWNER = "12345678-1234-5678-1234-567812345678"
-FORMAT_TAGS = ["short_film", "sketch", "series", "feature"]
 
-# Expected dominant format per book title substring (validation oracle).
-EXPECTED_FORMAT = {
-    "Writing Short Films": "short_film",
-    "Writing the Short Film": "short_film",
-    "Upright Citizens Brigade": "sketch",
-    "Comedy Writing for Late-Night": "sketch",
-    "Joke Writing": "sketch",
-    "Into the Woods": None,          # teoría general — puede repartirse
-    "TV Drama Series": "series",
-    "Writing the Pilot": "series",
-    "Save the Cat!": "feature",      # el original enseña estructura de largo
-    "Save the Cat! Writes for TV": "series",
-}
+def audit(db):
+    by_book, names, groups = defaultdict(list), defaultdict(list), defaultdict(list)
+    for chunk in db.query(BookChunk).filter_by(is_deleted=False):
+        by_book[chunk.book_id].append(chunk)
+    for snippet in db.query(Snippet).filter_by(is_deleted=False):
+        groups[snippet.book_id].append(snippet)
+    for c in db.query(Concept):
+        names[c.book_id].append(c.name)
+    total = Counter()
+    for book in db.query(Book).order_by(Book.title):
+        key = book.id
+        count = Counter()
+        chunks = by_book[key]
+        count["concepts"] = len(names[key])
+        count["duplicate_names"] = count["concepts"] - len(set(names[key]))
+        count["chunks"] = len(chunks)
+        count["index_entries"] = len((book.metadata_ or {}).get("index", []))
+        for snippet in groups[key]:
+            ref = ds.verified_passage(snippet, chunks)
+            if ref:
+                count["single" if ref["start_chunk"] == ref["end_chunk"] else "across"] += 1
+            else:
+                count["unresolved" if chunks else "missing_source"] += 1
+        print(
+            book.title,
+            getattr(book.status, "value", book.status),
+            "active" if (book.metadata_ or {}).get("active", True) else "inactive",
+            dict(count),
+        )
+        total.update(count)
+    print("Total", dict(total))
+    for fmt in ("short_movie", "episode", "vertical_drama", "sketch"):
+        cards = ds.catalog(fmt, db)
+        ranked = {k: len(ds.rank(cards, k, fmt, [k])) for k in ds.AXIS_TAGS}
+        print(fmt, len(cards), ranked)
+        if not all(ranked.values()):
+            total["uncovered"] += sum(not n for n in ranked.values())
+    return total
 
 
 def main():
-    db = SessionLocal()
-    problems = []
-
-    print("=== Libros y calidad ===")
-    books = db.execute(text("""
-        SELECT b.id, b.title, b.status, count(c.id) AS n,
-               round(avg(c.quality_score)::numeric, 2) AS q
-        FROM books b LEFT JOIN concepts c ON c.book_id = b.id
-        WHERE b.owner_id = :o
-        GROUP BY b.id, b.title, b.status ORDER BY b.title
-    """), {"o": OWNER}).fetchall()
-
-    for b in books:
-        flag = ""
-        if b.status != "completed":
-            flag = "  ⚠ NO COMPLETADO"
-            problems.append(f"{b.title}: status={b.status}")
-        elif b.n < 20:
-            flag = "  ⚠ POCOS CONCEPTOS"
-            problems.append(f"{b.title}: solo {b.n} conceptos")
-        print(f"  {b.n:4d} conceptos  q={b.q}  {b.title}{flag}")
-
-    print("\n=== Distribución de tags de formato por libro ===")
-    for b in books:
-        if b.status != "completed":
-            continue
-        rows = db.execute(text("""
-            SELECT t.tag, count(*) FROM concepts c,
-                 LATERAL jsonb_array_elements_text(c.tags) AS t(tag)
-            WHERE c.book_id = :bid AND t.tag = ANY(:fmts)
-            GROUP BY t.tag ORDER BY count(*) DESC
-        """), {"bid": str(b.id), "fmts": FORMAT_TAGS}).fetchall()
-        dist = ", ".join(f"{r[0]}:{r[1]}" for r in rows) or "SIN TAGS DE FORMATO"
-        dominant = rows[0][0] if rows else None
-
-        # longest key first so "Save the Cat! Writes for TV" doesn't match "Save the Cat!"
-        expected = next(
-            (v for k, v in sorted(EXPECTED_FORMAT.items(), key=lambda kv: -len(kv[0]))
-             if k in b.title), "?")
-        ok = "✔" if (expected in (None, "?") or dominant == expected) else "✘"
-        if ok == "✘":
-            problems.append(f"{b.title}: formato dominante {dominant}, esperado {expected}")
-        print(f"  {ok} {b.title}: {dist}")
-
-    print("\n=== Dry-run de retrieval por formato (top 5 doctrina) ===")
-    from app.services import doctrine_service
-    for fmt in FORMAT_TAGS:
-        doctrine_service.TEMPLATE_FORMAT_TAGS[f"_val_{fmt}"] = fmt
-        cards = doctrine_service.build_doctrine_cards(OWNER, f"_val_{fmt}", db, max_concepts=5)
-        print(f"\n  [{fmt}] {len(cards)} conceptos:")
-        for c in cards:
-            print(f"    - {c['name']}  ← {c['source']}")
-
-    print("\n=== Beats nuevos (muestra sketch) ===")
-    r = db.execute(text("""
-        SELECT count(*) FILTER (WHERE (c.section_relevance->>'GAME')::float > 0.5) AS game_alto,
-               count(*) FILTER (WHERE c.tags ? 'sketch') AS tag_sketch
-        FROM concepts c JOIN books b ON b.id = c.book_id
-        WHERE b.owner_id = :o AND b.status = 'completed'
-    """), {"o": OWNER}).fetchone()
-    print(f"  conceptos con GAME>0.5: {r.game_alto}, con tag sketch: {r.tag_sketch}")
-
-    print("\n=== Veredicto ===")
-    if problems:
-        print("  PROBLEMAS:")
-        for p in problems:
-            print(f"    - {p}")
-        sys.exit(1)
-    print("  Biblioteca OK ✔")
+    with SessionLocal() as db:
+        db.execute(text("SET TRANSACTION READ ONLY"))
+        totals = audit(db)
+        if totals["uncovered"] or not totals["concepts"]:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

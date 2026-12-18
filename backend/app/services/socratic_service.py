@@ -135,9 +135,12 @@ async def generate_question(
     # 1. RAG over the global book library, keyed on the current script.
     book_block = ""
     try:
-        rag = await rag_service.semantic_search(
+        from .editorial import get_brief
+        choice = get_brief(db, project)
+        rag = {} if choice.books == "off" else await rag_service.semantic_search(
             query_text=script_context[:4000] or project.title,
-            tags_filter=[],  # no tag filter -> the whole library
+            tags_filter=[],
+            source=choice.source if choice.books == "source" else "",
             db=db,
             top_k_concepts=TOP_K_CONCEPTS,
             top_k_chunks=TOP_K_CHUNKS,

@@ -9,6 +9,7 @@ import hashlib
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
 
@@ -98,6 +99,14 @@ async def test_write_then_read_roundtrip_and_staleness():
     read = _fn("screenplay_read")(ctx, project_id=pid)
     assert len(read["scenes"]) == 2
     assert read["scenes"][0]["title"].startswith("INT. ROOM")
+    assert read["revision"] == written["revision"]
+    edited = text.replace("A sits.", "A leaves.")
+    with pytest.raises(HTTPException) as exc:
+        _fn("screenplay_write")(ctx, project_id=pid, text=edited)
+    assert exc.value.status_code == 409
+    _fn("screenplay_write")(ctx, project_id=pid, text=edited, base_revision=read["revision"])
+    updated = _fn("screenplay_read")(ctx, project_id=pid)
+    assert updated["scenes"][0]["scene_id"] == read["scenes"][0]["scene_id"]
 
     # ScreenplayContent rows were (re)created; breakdown marked stale (it exists)
     with mcp_session() as db:
@@ -123,7 +132,6 @@ async def test_write_is_idempotent_no_duplicate_rows():
 async def test_write_read_owner_scoped():
     uid_a, token_a, pid = _seed_user_project()
     uid_b, token_b, _ = _seed_user_project()
-    from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as exc:
         _fn("screenplay_read")(_ctx(token_b), project_id=pid)

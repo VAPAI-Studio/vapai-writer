@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Wand2, CheckCircle2, AlertCircle, Sparkles, Check, CheckSquare, Square, Info, Upload } from 'lucide-react';
 import { api } from '../../lib/api';
 import { QUERY_KEYS, DEBOUNCE_DELAY } from '../../lib/constants';
+import { ActionMap, type Plan } from '../Workspace/Rehearsals';
 import { FieldRenderer } from '../Shared/FieldRenderer';
 import type { SubsectionConfig, TemplateConfig, ListItemResponse } from '../../types/template';
 
@@ -142,7 +143,7 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
   };
 
   const toggleAll = () => {
-    if (selectedItemIds.size === sourceItems.length) {
+    if (selectedItemIds.size === Math.min(sourceItems.length, maxSelectable)) {
       setSelectedItemIds(new Set());
     } else {
       setSelectedItemIds(new Set(sourceItems.slice(0, maxSelectable).map(i => i.id)));
@@ -156,6 +157,7 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
   const fileImportMutation = useMutation({
     mutationFn: (file: File) => api.importScreenplayFile(projectId, file),
     onSuccess: () => {
+      queryClient.invalidateQueries({queryKey:['editorial',projectId]});
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.SUBSECTION_DATA(projectId, 'write', 'screenplay_editor'),
       });
@@ -186,6 +188,7 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
           approach: selectedApproach,
           count: selectedCount,
           episodes: selectedEpisodes,
+          source_ids: sourceItems.filter(item => selectedItemIds.has(item.id)).map(item => item.id),
           runtime_target: runtimeTarget,
           custom_guidance: customGuidance,
           use_doctrine: useDoctrine,
@@ -209,13 +212,33 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
     },
   });
 
+  const partial = Boolean((wizardRun?.result as any)?.screenplays?.some((s:any)=>s.error));
+  const ending = (wizardRun?.result as any)?._meta?.rubric_scores?.find(
+    (item: { closure_note?: string }) => Boolean(item.closure_note)
+  );
+  type ActionCheck = {
+    label: string; status: 'gap' | 'earned'; anchor: string; cause: string; note: string;
+  };
+  type SceneReading = {
+    episode_index: number;
+    action_checks?: Record<string, ActionCheck>;
+    rewrote_axes?: string[];
+    kept_original?: boolean;
+  };
+  const readings: SceneReading[] = (wizardRun?.result as any)?._meta?.rubric_scores ?? [];
+  const retryMutation = useMutation({
+    mutationFn: () => api.retryFailed(wizardRunId!),
+    onSuccess: () => queryClient.invalidateQueries({queryKey:QUERY_KEYS.WIZARD_RUN(wizardRunId!)}),
+  });
   const applyMutation = useMutation({
-    mutationFn: () => api.applyWizardResults(wizardRunId!),
+    mutationFn: () => api.applyWizardResults(wizardRunId!,partial),
     onSuccess: () => {
       setWizardRunId(null);
       // Applied wizard results land as ListItems (e.g. scenes) — refresh any
       // mounted list so surfaces like SceneWorkspaceView pick them up live.
       queryClient.invalidateQueries({ queryKey: ['list-items'] });
+      queryClient.invalidateQueries({queryKey:['editorial',projectId]});
+      queryClient.invalidateQueries({queryKey:QUERY_KEYS.SUBSECTION_DATA(projectId,'write','screenplay_editor')});
       if (subsection.key === 'script_writer_wizard') {
         onApplySuccess?.('screenplay_editor');
       }
@@ -449,7 +472,7 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
                 onClick={toggleAll}
                 className="text-xs text-amber-400 hover:text-amber-300 transition-colors"
               >
-                {selectedItemIds.size === sourceItems.length ? 'Deselect All' : 'Select All'}
+                {selectedItemIds.size === Math.min(sourceItems.length, maxSelectable) ? 'Deselect All' : 'Select All'}
               </button>
             )}
           </div>
@@ -592,20 +615,24 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
         </div>
       )}
 
+      {applyMutation.isError && <p role="alert" className="mt-3 text-red-300">{applyMutation.error.message}</p>}
+      {retryMutation.isError && <p role="alert" className="text-red-300">{retryMutation.error.message}</p>}
+      {partial && <button className="p-3 text-amber-300" disabled={retryMutation.isPending||applyMutation.isPending} onClick={()=>retryMutation.mutate()}>
+        {retryMutation.isPending?'Reintentando…':'Reintentar solo escenas fallidas'}</button>}
       {/* Results */}
       {isCompleted && wizardRun && (
         <div className="mt-6 bg-card border border-emerald-500/20 rounded-xl p-5 animate-fade-up">
           <div className="flex items-center justify-between mb-3">
             <span className="flex items-center gap-2 text-sm font-medium text-emerald-400">
               <CheckCircle2 className="h-4 w-4" />
-              Generation Complete
+              {(wizardRun.result as any)?.screenplays?.some((s:any)=>s.error) ? "Hay escenas pendientes" : "Generación terminada"}
             </span>
             <button
               onClick={() => applyMutation.mutate()}
-              disabled={applyMutation.isPending}
+              disabled={applyMutation.isPending || retryMutation.isPending}
               className="px-4 py-1.5 text-xs font-medium bg-emerald-500 text-emerald-950 rounded-lg hover:bg-emerald-400 transition-colors disabled:opacity-50"
             >
-              {applyMutation.isPending ? 'Applying...' : 'Apply Results'}
+              {applyMutation.isPending ? 'Aplicando…' : partial ? 'Aplicar solo las escenas válidas' : 'Aplicar propuesta'}
             </button>
           </div>
           {(() => {
@@ -618,7 +645,7 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
               <div className="mb-3 space-y-1.5 text-[11px] text-muted-foreground border-b border-border/40 pb-3">
                 {doctrine.length > 0 && (
                   <p>
-                    <span className="text-amber-400/80">📚 Doctrina aplicada:</span>{' '}
+                    <span className="text-amber-400/80">📚 Fichas enviadas al modelo ·</span>{' '}
                     {doctrine.map((d) => `${d.name} (${d.source})`).join(' · ')}
                   </p>
                 )}
@@ -635,9 +662,54 @@ export function WizardView({ subsection, projectId, phase, phaseData, templateCo
               </div>
             );
           })()}
-          <pre className="text-xs text-muted-foreground max-h-48 overflow-y-auto whitespace-pre-wrap font-screenplay leading-relaxed">
+          {Array.isArray((wizardRun.result as any)?.screenplays) ? <div className="space-y-3">
+             {((wizardRun.result as any).rehearsals || []).map((entry:{number:number;plan:Plan|null}) =>
+              <details key={entry.number} className="border-l border-amber-500/60 pl-3 text-sm">
+                <summary className="cursor-pointer">Ensayo previo · Escena {entry.number}</summary>
+                {entry.plan ? <ActionMap plan={entry.plan}/> : <p>Se escribió sin mapa porque la simulación no pasó los controles.</p>}
+              </details>)}
+            {ending && !partial && (
+              <div className="border-l-2 border-amber-500/60 pl-3 text-sm">
+                <p className="font-medium">Cierre del primer borrador</p>
+                <p className="mt-1 text-muted-foreground">{ending.closure_note}</p>
+                {ending.rewrote_axes?.includes('closure') && (
+                  <p className="mt-1 text-xs">La versión de abajo incluye una reescritura del cierre.</p>
+                )}
+              </div>
+            )}
+            {((wizardRun.result as any).final_checks || []).map((warning:string) =>
+              <p key={warning} className="text-xs text-amber-300">{warning}</p>)}
+            {readings.filter(r => r.action_checks).map(r => (
+              <details key={r.episode_index} className="rounded-md border border-border p-3 text-sm">
+                <summary className="cursor-pointer">
+                  Acción del primer borrador · Escena {r.episode_index + 1}
+                  {Object.values(r.action_checks!).some(c => c.status === 'gap') && ' · Para revisar'}
+                </summary>
+                {Object.entries(r.action_checks!).map(([key, check]) => (
+                  <div key={key} className="mt-3 space-y-1 border-l-2 border-border pl-3">
+                    <strong>{check.label}{check.status === 'gap' && ' · Para revisar'}</strong>
+                    <blockquote className="text-muted-foreground">
+                      {check.cause && <>«{check.cause}» → </>}«{check.anchor}»
+                    </blockquote>
+                    <p>{check.note}</p>
+                    {r.rewrote_axes?.includes(key) && <p className="text-xs">Se reescribió este punto.</p>}
+                  </div>
+                ))}
+                {r.kept_original && (
+                  <p className="mt-2 text-xs">Se conservó el borrador al no poder confirmar la mejora.</p>
+                )}
+              </details>
+            ))}
+            {(wizardRun.result as any).screenplays.map((s:any, i:number) => <details className="border-t border-border pt-2" key={i}>
+              <summary className="cursor-pointer text-sm">{i+1} · {s.title}{s.error ? ' · Pendiente' : ''}</summary>
+              <pre className="mt-2 whitespace-pre-wrap font-screenplay text-xs leading-relaxed">{s.error ? 'No se pudo generar esta escena.' : s.content}</pre>
+            </details>)}
+            <details><summary className="cursor-pointer text-xs text-muted-foreground">Diagnóstico inicial y registro técnico</summary>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify((wizardRun.result as any)._meta,null,2)}</pre>
+            </details>
+          </div> : <pre className="text-xs text-muted-foreground max-h-48 overflow-y-auto whitespace-pre-wrap font-screenplay leading-relaxed">
             {JSON.stringify(wizardRun.result, null, 2)}
-          </pre>
+          </pre>}
         </div>
       )}
 

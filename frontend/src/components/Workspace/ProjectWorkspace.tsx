@@ -1,3 +1,4 @@
+import { EditorialPanel } from './EditorialPanel';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -215,6 +216,7 @@ export function ProjectWorkspace() {
         yoloProgress={yoloProgress}
       />
 
+      {projectId && <EditorialPanel key={projectId} projectId={projectId} />}
       {/* Episode context — what the bible/prior episodes carry in (episodes only) */}
       {projectId && <EpisodeContextPanel projectId={projectId} />}
 

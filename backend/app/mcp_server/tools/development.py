@@ -31,7 +31,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from ...config import settings
 from ...models import database
 from ...models.schemas import ContinuityMode
-from ...services import doctrine_service
+from ...services import doctrine_service, editorial
 from ...services.template_ai_service import template_ai_service
 from ...services.agent_review_middleware import agent_review_middleware
 from ...templates import get_template
@@ -198,6 +198,8 @@ async def _develop_story(project_id: str, template_id: str, guidance: str, overw
             if result.get("error"):
                 report["errors"].append({"step": key, "error": result["error"]})
             fields = result.get("content") or {}
+            if not fields or result.get("error"):
+                continue
             with mcp_session() as db:
                 pd = _get_or_create_pd(db, project_id, STORY_PHASE, key)
                 if overwrite:
@@ -216,9 +218,7 @@ async def _develop_story(project_id: str, template_id: str, guidance: str, overw
                 existing = db.query(database.ListItem).filter(
                     database.ListItem.phase_data_id == pd.id
                 ).order_by(database.ListItem.sort_order).all()
-                if existing and overwrite:
-                    for li in existing:
-                        db.delete(li)
+                if overwrite:
                     existing = []
                 db.commit()
                 kept = [{"item_type": li.item_type, "name": (li.content or {}).get("name", "")} for li in existing]
@@ -239,6 +239,10 @@ async def _develop_story(project_id: str, template_id: str, guidance: str, overw
             characters = result.get("characters") or []
             with mcp_session() as db:
                 pd = _get_or_create_pd(db, project_id, STORY_PHASE, key)
+                if result.get("error") or not characters:
+                    continue
+                if overwrite:
+                    db.query(database.ListItem).filter_by(phase_data_id=pd.id).delete(synchronize_session=False)
                 for i, c in enumerate(characters):
                     content = {k: v for k, v in c.items() if k != "item_type"}
                     db.add(database.ListItem(
@@ -288,6 +292,8 @@ async def _generate_scenes(project_id: str, template_id: str, config: Dict) -> D
 
     with mcp_session() as db:
         project = db.query(database.Project).filter(database.Project.id == project_id).first()
+        if not result.get("scenes") or any(not isinstance(s, dict) or not s or s.get("error") for s in result["scenes"]):
+            raise RuntimeError("La escaleta está incompleta.")
         # REPLACE semantics: drop the previous scene list before applying.
         scenes_pd = db.query(database.PhaseData).filter(
             database.PhaseData.project_id == project.id,
@@ -299,7 +305,7 @@ async def _generate_scenes(project_id: str, template_id: str, config: Dict) -> D
                 database.ListItem.phase_data_id == scenes_pd.id
             ).delete(synchronize_session=False)
             db.flush()
-        applied = apply_wizard_result_to_db(db, project, SCENES_PHASE, "scene_wizard", result)
+        applied = apply_wizard_result_to_db(db, project, SCENES_PHASE, "scene_wizard", result, commit=False)
         _record_run(db, project.id, "scene_wizard", SCENES_PHASE, config, result)
         db.commit()
 
@@ -328,25 +334,29 @@ async def _generate_screenplay(project_id: str, template_id: str, config: Dict, 
     screenplays = result.get("screenplays") or []
     if not screenplays:
         raise RuntimeError(f"Screenplay generation returned no scenes: {result.get('error', 'unknown error')}")
+    failed = [s.get("episode_index", i) for i, s in enumerate(screenplays) if s.get("error")]
+    if failed:
+        return {"summary": "FAILED scenes. The saved screenplay is unchanged.", "failed_scenes": failed,
+                "preview": [s for s in screenplays if not s.get("error")], "applied": False}
     rubric_scores = result.get("rubric_scores")
 
     review = await agent_review_middleware.review_step_output(
         phase=WRITE_PHASE, subsection_key="script_writer_wizard", raw_output=result,
         owner_id="", session_factory=get_session_factory(),
-        wizard_type="script_writer_wizard", continuity_context=continuity_context,
+        wizard_type="script_writer_wizard", continuity_context=continuity_context, editorial_policy=config,
     )
-    result = _meta_from_review(review["output"], review, doctrine_cards)
+    candidate = editorial.checked_review(result, review["output"], config)
+    review["review_applied"] = candidate != result
+    result = _meta_from_review(candidate, review, doctrine_cards)
+    result["_meta"]["doctrine_used"] = result.pop("sent_cards", [])
+    result["_meta"]["rubric_stage"] = "initial"
     if rubric_scores:
         result["_meta"]["rubric_scores"] = rubric_scores
 
     with mcp_session() as db:
         project = db.query(database.Project).filter(database.Project.id == project_id).first()
-        # REPLACE semantics (same as screenplay_write): no duplicate rows on re-run.
-        db.query(database.ScreenplayContent).filter(
-            database.ScreenplayContent.project_id == str(project.id)
-        ).delete(synchronize_session=False)
-        db.flush()
-        applied = apply_wizard_result_to_db(db, project, WRITE_PHASE, "script_writer_wizard", result)
+        applied = apply_wizard_result_to_db(db, project, WRITE_PHASE, "script_writer_wizard", result,
+                                            config=config, commit=False)
         _record_run(db, project.id, "script_writer_wizard", WRITE_PHASE, config,
                     {"_meta": result.get("_meta", {}), "scene_count": applied.get("items_created", 0)})
         db.commit()
@@ -522,6 +532,7 @@ def register(mcp):
             project = _owned_project(db, owner_id, project_id)
             template_id = _template_id(project)
             pid = str(project.id)
+            from ...services import screenplays as scripts
             episodes = _scene_episodes_for_regen(db, project.id)
             if not episodes:
                 raise HTTPException(status_code=400, detail="No planned scenes — run scenes_generate first")
@@ -533,14 +544,19 @@ def register(mcp):
                     continuity_context = _build_prior_episodes_block(db, show, project)
             config = {
                 "episodes": episodes,
+                "base_revision": scripts.current(db, project.id).get("revision", ""),
+                "source_ids": [s["source_id"] for s in episodes],
+                "outline_hash": scripts.digest({s["source_id"]: s for s in episodes}),
                 "runtime_target": (runtime_target or "").strip() or _idea_runtime_target(db, project.id),
                 "custom_guidance": _with_language(guidance, language),
                 "use_doctrine": use_doctrine,
                 "_characters": _get_character_data(db, project.id),
                 "_project_context": _get_project_context(db, project, bible_context=bible_context),
             }
-            if settings.DOCTRINE_IN_GENERATION and use_doctrine:
-                config["_doctrine_cards"] = doctrine_service.build_doctrine_cards(template_id, db)
+            editorial.configure(db, project, config)
+            if settings.DOCTRINE_IN_GENERATION and config["use_doctrine"]:
+                choice = config["_brief"]
+                config["_catalog"] = doctrine_service.catalog(template_id, db, choice["source"] if choice["books"] == "source" else "")
 
         job = await registry.create(owner_id, kind="screenplay_generate")
 

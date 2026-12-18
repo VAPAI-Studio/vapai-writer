@@ -24,27 +24,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _get_project_context(db: Session, project: database.Project, bible_context: Optional[str] = None) -> str:
-    """Build project context from all phase data, including list items."""
-    phase_data_records = db.query(database.PhaseData).filter(
-        database.PhaseData.project_id == project.id
-    ).all()
-    project_data = {}
-    list_items_map = {}
-    for pd in phase_data_records:
-        phase_key = pd.phase.value if hasattr(pd.phase, 'value') else pd.phase
-        if phase_key not in project_data:
-            project_data[phase_key] = {}
-        project_data[phase_key][pd.subsection_key] = pd.content or {}
-
-        # Include list items (characters, scenes, etc.)
-        if pd.list_items:
-            items = [{"item_type": li.item_type, **(li.content or {})} for li in pd.list_items]
-            if items:
-                list_items_map[f"{phase_key}.{pd.subsection_key}"] = items
-
-    template_id = project.template.value if hasattr(project.template, 'value') else project.template
-    return template_ai_service._build_project_context(project_data, template_id, list_items=list_items_map, project_title=project.title, bible_context=bible_context)
+from .wizards import _get_project_context, _get_character_data
+from ...services.screenplays import read_document
 
 
 def _get_subsection_config(template_id: str, phase: str, subsection_key: str) -> dict:
@@ -173,6 +154,7 @@ async def send_ai_message(
     # Build context and get AI response
     bible_context = build_bible_context(db, project)
     project_context = _get_project_context(db, project, bible_context=bible_context)
+    project_context += "\nCurrent screenplay:\n" + read_document(db, project.id)
     template_id = project.template.value
 
     # Get system prompt and subsection config
@@ -250,7 +232,7 @@ async def send_ai_message(
         logger.info(f"Action mode AI result: field_updates keys={list(field_updates.keys()) if field_updates else 'none'}")
 
         # Apply field updates if any
-        if field_updates:
+        if field_updates and session.subsection_key != "screenplay_editor":
             if session.context_item_id:
                 item = db.query(database.ListItem).filter(
                     database.ListItem.id == session.context_item_id
@@ -369,6 +351,7 @@ async def send_ai_message_stream(
     # Build context
     bible_context = build_bible_context(db, project)
     project_context = _get_project_context(db, project, bible_context=bible_context)
+    project_context += "\nCurrent screenplay:\n" + read_document(db, project.id)
     template_id = project.template.value
     sub_config = _get_subsection_config(template_id, eff_phase, eff_subsection)
     system_prompt = sub_config.get(
@@ -466,7 +449,7 @@ async def send_ai_message_stream(
                 logger.error(f"Action field extraction error: {e}", exc_info=True)
 
             # Apply field updates to database
-            if field_updates:
+            if field_updates and eff_subsection != "screenplay_editor":
                 if eff_item_id:
                     item = db.query(database.ListItem).filter(
                         database.ListItem.id == eff_item_id
@@ -988,6 +971,15 @@ async def _yolo_run_wizard(db: Session, project, phase: str, sub_config: dict, p
         if not config.get("episodes"):
             return "skipped (no episodes/scenes to write)"
 
+    from ...services import editorial, doctrine_service, screenplays
+    from ...config import settings
+    if wizard_type == "script_writer_wizard":
+        editorial.configure(db, project, config)
+        config["_characters"] = _get_character_data(db, project.id)
+        config["base_revision"] = screenplays.current(db, project.id).get("revision", "")
+        if settings.DOCTRINE_IN_GENERATION and config["use_doctrine"]:
+            choice = config["_brief"]
+            config["_catalog"] = doctrine_service.catalog(template_id, db, choice["source"] if choice["books"] == "source" else "")
     result = await template_ai_service.wizard_generate(
         wizard_type=wizard_type,
         config=config,
@@ -1002,9 +994,10 @@ async def _yolo_run_wizard(db: Session, project, phase: str, sub_config: dict, p
         raw_output=result,
         owner_id=owner_id,
         session_factory=SessionLocal,
+        editorial_policy=config,
         wizard_type=wizard_type,
     )
-    result = review_result["output"]
+    result = editorial.checked_review(result, review_result["output"], config) if wizard_type == "script_writer_wizard" else review_result["output"]
 
     # Embed review metadata in result JSON
     if isinstance(result, dict):
@@ -1013,7 +1006,7 @@ async def _yolo_run_wizard(db: Session, project, phase: str, sub_config: dict, p
         result["_meta"]["agents_consulted"] = review_result["agents_consulted"]
         result["_meta"]["review_applied"] = review_result["review_applied"]
 
-    apply_result = apply_wizard_result_to_db(db, project, phase, wizard_type, result)
+    apply_result = apply_wizard_result_to_db(db, project, phase, wizard_type, result, config=config)
     detail = apply_result.get("items_created") or apply_result.get("fields_updated") or ""
     if isinstance(detail, list):
         detail = f"{len(detail)} fields"

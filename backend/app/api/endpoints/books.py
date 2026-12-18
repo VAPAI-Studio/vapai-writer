@@ -17,7 +17,7 @@ router = APIRouter()
 
 
 def _get_book_or_404(book_id: UUID, db: Session) -> Book:
-    book = db.query(Book).filter(Book.id == book_id).first()
+    book = db.query(Book).filter(Book.id == str(book_id)).first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
     return book
@@ -35,7 +35,9 @@ def _book_dict(b: Book) -> dict:
         "id": str(b.id),
         "title": b.title,
         "author": b.author,
-        "filename": b.filename,
+        "filename": (b.metadata_ or {}).get("original", b.filename),
+        "active": (b.metadata_ or {}).get("active", True),
+        "index_entries": len((b.metadata_ or {}).get("index", [])),
         "file_type": b.file_type,
         "file_size_bytes": b.file_size_bytes,
         "status": b.status.value if b.status else "pending",
@@ -57,6 +59,7 @@ async def upload_book(
     file: UploadFile = File(...),
     title: str = Form(...),
     author: str = Form(None),
+    index_only: bool = Form(False),
     current_user: schemas.User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -74,7 +77,10 @@ async def upload_book(
     # Save file to disk
     upload_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
     os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, file.filename)
+    import uuid
+    import hashlib
+    filename = f"{uuid.uuid4()}.{ext}"
+    file_path = os.path.join(upload_dir, filename)
     with open(file_path, "wb") as f:
         f.write(file_content)
 
@@ -83,7 +89,9 @@ async def upload_book(
         owner_id=current_user.id,
         title=title,
         author=author,
-        filename=file.filename,
+        filename=filename,
+        metadata_={"index_only": index_only, "original": os.path.basename(file.filename), "sha256": hashlib.sha256(file_content).hexdigest(),
+                   "active": db.query(Book).filter_by(title=title, status=BookStatus.COMPLETED).first() is None},
         file_type=ext,
         file_size_bytes=len(file_content),
         status=BookStatus.PENDING,
@@ -239,3 +247,16 @@ async def delete_book(
     db.delete(book)
     db.commit()
     return {"message": "Book deleted"}
+
+
+@router.post("/{book_id}/activate")
+def activate_edition(book_id: UUID, current_user=Depends(require_admin), db: Session = Depends(get_db)):
+    """Switch active editions atomically. A rollback reactivates the previous ID."""
+    book = _get_book_or_404(book_id, db)
+    editions = db.query(Book).filter_by(title=book.title).order_by(Book.id).with_for_update().all()
+    if book.status != BookStatus.COMPLETED:
+        raise HTTPException(409, "La edición todavía no se completó.")
+    for edition in editions:
+        edition.metadata_ = {**(edition.metadata_ or {}), "active": edition.id == book.id}
+    db.commit()
+    return {"active": str(book_id)}

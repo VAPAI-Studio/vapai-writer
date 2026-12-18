@@ -104,6 +104,7 @@ class AgentReviewMiddleware:
         session_factory: SessionFactory,
         wizard_type: Optional[str] = None,
         continuity_context: Optional[str] = None,
+        editorial_policy: Optional[Dict] = None,
     ) -> Dict[str, Any]:
         """Main entry point: look up mapped agents, fan out reviews, merge results.
 
@@ -121,6 +122,21 @@ class AgentReviewMiddleware:
             agents_data = self._lookup_mapped_agents(phase, subsection_key, db)
         finally:
             db.close()
+
+        if editorial_policy:
+            fmt = editorial_policy.get("_format")
+            formats = {"short_movie":"short_film", "sketch":"sketch", "episode":"series", "vertical_drama":"vertical"}
+            def eligible(agent):
+                tags = set(agent.get("tags") or [])
+                allowed = {fmt, formats.get(fmt)}
+                return (not tags.intersection(set(formats)|set(formats.values())) or bool(tags & allowed))
+            agents_data = [a for a in agents_data if eligible(a)]
+            if not editorial_policy.get("use_doctrine", True) or editorial_policy.get("_brief", {}).get("books") == "source":
+                agents_data = [a for a in agents_data if a.get("agent_type") not in ("book_based", "tag_based")]
+            from .editorial import Brief, constraints
+            direction = constraints(Brief(**editorial_policy.get("_brief", {})), fmt)
+            direction += "\n" + str(editorial_policy.get("custom_guidance", ""))
+            agents_data = [{**a, "system_prompt_template": a["system_prompt_template"]+"\n"+direction.replace("{","{{").replace("}","}}")} for a in agents_data]
 
         # REVW-04: Zero-agent pass-through
         if not agents_data:
@@ -147,9 +163,12 @@ class AgentReviewMiddleware:
 
         # REVW-03: AI merge with schema validation
         merge_type = wizard_type or subsection_key
-        refined_output = await self._merge_reviews(
-            raw_output, successful, merge_type, continuity_context=continuity_context
-        )
+        can_merge = not editorial_policy or merge_type != "script_writer_wizard" or editorial_policy.get("auto_rewrite")
+        refined_output = None
+        if can_merge:
+            refined_output = await self._merge_reviews(
+                raw_output, successful, merge_type, continuity_context=continuity_context
+            )
 
         # Build agents_consulted metadata with summaries
         agents_consulted = [
@@ -225,6 +244,7 @@ class AgentReviewMiddleware:
             agents_data.append({
                 "id": str(agent.id),
                 "name": agent.name,
+                "tags": agent.tags_filter or [],
                 "system_prompt_template": agent.system_prompt_template,
                 "personality": agent.personality,
                 "agent_type": str(agent_type_val) if agent_type_val else "book_based",

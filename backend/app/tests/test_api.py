@@ -385,7 +385,9 @@ class TestScreenplayWriteSave:
         ).count() == 2
 
         # Now save an empty screenplays list — rows must be cleared, not left stale.
-        r = client.patch(url, json={"content": {"screenplays": []}}, headers=mock_auth_headers)
+        from app.services.screenplays import current
+        revision = current(db_session, project_id)["revision"]
+        r = client.patch(url, json={"content": {"screenplays": [], "base_revision":revision}}, headers=mock_auth_headers)
         assert r.status_code == 200, r.text
         assert db_session.query(ScreenplayContent).filter(
             ScreenplayContent.project_id == project_id
@@ -475,17 +477,10 @@ class TestScreenplayWriteSave:
 
 
 def _add_screenplay_content(db_session, project_id, *, content="INT. ROOM - DAY\n\nAction.", episode_index=0):
-    """Insert one ScreenplayContent row so _read_episode_text_by_index returns text."""
-    import uuid as _uuid
-    from app.models.database import ScreenplayContent
-
-    row = ScreenplayContent(
-        id=str(_uuid.uuid4()),
-        project_id=project_id,
-        content=content,
-        formatted_content={"episode_index": episode_index, "title": "INT. ROOM - DAY"},
-    )
-    db_session.add(row)
+    """Seed an approved revision for the tests of the outbound connector."""
+    from app.services.screenplays import save
+    pd = save(db_session, project_id, [{"title":"INT. ROOM - DAY", "episode_index":episode_index, "content":content}])
+    pd.content = {**pd.content,"approved_revision":pd.content["revision"]}
     db_session.commit()
 
 

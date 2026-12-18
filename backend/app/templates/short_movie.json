@@ -336,9 +336,13 @@
           "wizard_config": {
             "item_label": "Scene",
             "item_label_plural": "Scenes",
-            "default_count": "3-4",
+            "default_count": "auto",
             "count_selector": true,
             "count_options": [
+              {
+                "value": "1",
+                "label": "Una escena continua"
+              },
               {
                 "value": "2-3",
                 "label": "2–3 scenes"
@@ -397,8 +401,8 @@
                 ]
               }
             ],
-            "guidance_default": "Construct scenes for a short film. Each scene must do heavy lifting — consolidating multiple story beats into dramatic units. Favor visual storytelling over dialogue. Every scene should have a clear dramatic question that drives it. Each scene should feel complete yet propel into the next.",
-            "beat_mapping_strategy": "Map the 8 story beats across the scenes. Consolidate related beats into single scenes when appropriate. Ensure the complete arc is covered from opening hook through resolution. Beats should be woven together within scenes, not listed sequentially.",
+            "guidance_default": "For a short film default to a single scene when the action is continuous in one location. Keep the changes in pressure, tactics and the ending inside that scene. Only separate scenes for actual changes of place or time. Never manufacture a time jump or a change of light to separate beats.",
+            "beat_mapping_strategy": "In the final scene the dilemma belongs in crisis. In climax commit to ONE specific choice or event. In fallout write exactly what the audience sees or hears change because of it. The last image may do both jobs. Never use a menu of possible outcomes, a promise to decide, or a placeholder such as 'a gesture makes it clear'. Leave push_forward empty at the end. Keep a question unanswered only when the author's brief calls for that. End on the payoff.",
             "import_from_screenplay": true,
             "custom_guidance": true,
             "generate_button": "Generate Scene List"

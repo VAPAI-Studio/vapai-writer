@@ -14,6 +14,7 @@ interface SceneCompareModalProps {
   phase: string;
   subsectionKey: string;
   episodeIndex: number;
+  baseRevision: string;
   currentTitle: string;
   currentContent: string;
 }
@@ -76,6 +77,7 @@ export function SceneCompareModal({
   phase,
   subsectionKey,
   episodeIndex,
+  baseRevision,
   currentTitle,
   currentContent,
 }: SceneCompareModalProps) {
@@ -137,10 +139,12 @@ export function SceneCompareModal({
         project_id: projectId,
         phase,
         episode_index: episodeIndex,
+        base_revision: baseRevision,
         title: generated?.title ?? '',
         content: generated?.content ?? '',
       }),
     onSuccess: () => {
+      queryClient.invalidateQueries({queryKey:['editorial',projectId]});
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.SUBSECTION_DATA(projectId, phase, subsectionKey),
       });

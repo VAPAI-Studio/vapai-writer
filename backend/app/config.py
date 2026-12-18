@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql://user:password@localhost:5432/screenwriter_db"
     
+    # Optional shared cap. Set a new period only when deliberately resetting the cap.
+    WRITER_LIMIT_USD: float | None = None
+    WRITER_BUDGET_PERIOD: str = "default"
+    WRITER_PRICES: dict[str, tuple[float, float]] = {
+        "claude-opus-5-5": (4, 20), "claude-sonnet-5-5": (2, 10),
+    }
+
     # AI Provider: "openai" or "anthropic"
     AI_PROVIDER: str = "anthropic"
 
@@ -21,7 +28,8 @@ class Settings(BaseSettings):
 
     # Anthropic
     ANTHROPIC_API_KEY: str = ""
-    ANTHROPIC_MODEL: str = "claude-opus-4-8"
+    ANTHROPIC_MODEL: str = "claude-opus-5-5"
+    WRITER_ALTERNATE_MODEL: str = "claude-sonnet-5-5"
     
     # Security
     SECRET_KEY: str = "your-secret-key-replace-in-production"

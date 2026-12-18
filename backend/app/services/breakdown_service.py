@@ -134,6 +134,7 @@ class BreakdownService:
         - PhaseData(phase=scenes, subsection_key=scene_list) -> ListItem summaries
         - Project for title
         """
+        from .screenplays import derived_pages
         # 1. Fetch screenplay content. Phase 50 (D-50-01): order deterministically
         # (newest-first) so per-scene alignment and the concatenated fallback are
         # both stable across runs. Mirrors wizards.py:keep_scene_version (484-488).
@@ -194,7 +195,7 @@ class BreakdownService:
         )
 
         return ExtractionContext(
-            screenplay_texts=[sc.content for sc in screenplays if sc.content],
+            screenplay_texts=derived_pages(db, project_id, screenplays),
             character_names=character_names,
             scene_summaries=scene_summaries,
             project_title=project.title if project else "",
@@ -239,13 +240,17 @@ class BreakdownService:
             for i in range(len(scene_summaries)):
                 # First match wins; rows is newest-first so this is the most recent
                 # row carrying episode_index == i. No positional fallback (unreliable).
-                target = next((r for r in rows if _ep_index(r) == i), None)
+                if any((getattr(r, "formatted_content", None) or {}).get("source_id") for r in rows):
+                    target = next((r for r in rows if (r.formatted_content or {}).get("source_id") == scene_summaries[i]["id"]), None)
+                else:
+                    target = next((r for r in rows if _ep_index(r) == i), None)
                 if target is None:
                     continue
                 text = getattr(target, "content", None)
                 if not text:
                     continue
-                mapping[i] = text
+                from ..utils.screenplay_split import render_scene
+                mapping[i] = render_scene({**(getattr(target, "formatted_content", None) or {}), "content": text})
         except Exception as e:  # noqa: BLE001 - alignment must never crash extraction
             logger.warning("Scene alignment failed; falling back to concatenated prompt: %s", e)
             return {}
@@ -542,6 +547,8 @@ class BreakdownService:
         7. Single commit for entire transaction
         """
         try:
+            from .screenplays import assert_revision, current
+            revision = current(db, project_id).get("revision")
             # 1. Build context
             ctx = self._build_extraction_context(db, project_id)
 
@@ -558,6 +565,7 @@ class BreakdownService:
             # 3. Call AI
             response = await self._call_ai_extraction(ctx, bible_context=bible_context)
 
+            assert_revision(db, project_id, revision)
             # 3b. Post-processing deduplication
             deduplicated = self._deduplicate_elements(response.elements)
 

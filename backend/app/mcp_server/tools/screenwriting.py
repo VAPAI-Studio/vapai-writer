@@ -10,7 +10,6 @@ Phase 58 adds screenplay_read + screenplay_write (the Phase 54 direct path).
 
 from mcp.server.fastmcp import Context
 from fastapi import HTTPException
-from sqlalchemy.orm.attributes import flag_modified
 
 from ...models import database
 from ...services.template_ai_service import template_ai_service
@@ -21,7 +20,6 @@ from ...api.endpoints.wizards import (
     _scene_episodes_for_regen,
     _latest_script_wizard_config,
 )
-from ...api.endpoints.phase_data import _mark_breakdown_stale, _mark_shotlist_stale
 from ...utils.screenplay_split import split_by_headings
 from ..context import resolve_user, mcp_session
 from ..jobs import registry
@@ -63,8 +61,19 @@ def _build_regen_context(db, owner_id: str, project_id, phase: str, episode_inde
         database.PhaseData.subsection_key == "screenplay_editor",
     ).first()
     sp_content = dict(sp_pd.content or {}) if sp_pd else {}
-    synopsis = sp_content.get("synopsis", "")
+    from ...services.editorial import configure
+    configure(db, project, config)
     screenplays = sp_content.get("screenplays", [])
+    from ...utils.screenplay_split import render_document
+    synopsis = render_document(screenplays[:episode_index])[-12000:]
+    if episode_index < len(screenplays) and screenplays[episode_index].get("source_id"):
+        source = screenplays[episode_index]["source_id"]
+        plan = next((item for item in episodes if item.get("source_id") == source), None)
+        if not plan:
+            raise HTTPException(409, "Cambió la escaleta.")
+        config["episodes"] = list(episodes)
+        config["episodes"][episode_index] = plan
+        config["_scene_number"] = episodes.index(plan) + 1
     prev_scene_text = ""
     if episode_index > 0 and episode_index - 1 < len(screenplays):
         prev_scene_text = (screenplays[episode_index - 1] or {}).get("content", "")
@@ -130,6 +139,8 @@ def register(mcp):
             screenplays = sp_content.get("screenplays", []) or []
             scenes = [
                 {
+                    "scene_id": sp.get("scene_id"),
+                    "source_id": sp.get("source_id"),
                     "episode_index": sp.get("episode_index", i),
                     "title": sp.get("title", ""),
                     "content": sp.get("content", ""),
@@ -140,15 +151,17 @@ def register(mcp):
                 match = next((s for s in scenes if s["episode_index"] == scene_index), None)
                 if match is None:
                     raise HTTPException(status_code=404, detail=f"scene_index {scene_index} not found")
-                return {"summary": f"Scene {scene_index}: {match['title']}", "data": match}
-            return {"summary": f"{len(scenes)} scene(s)", "scenes": scenes}
+                return {"summary": f"Scene {scene_index}: {match['title']}", "data": match, "revision":sp_content.get("revision","")}
+            return {"summary": f"{len(scenes)} scene(s)", "scenes": scenes, "revision": sp_content.get("revision", "")}
 
     @mcp.tool()
-    def screenplay_write(ctx: Context, project_id: str, text: str, phase: str = "write") -> dict:
+    def screenplay_write(ctx: Context, project_id: str, text: str, phase: str = "write", base_revision: str | None = None) -> dict:
         """PIPELINE STEP 4 (WRITE, import / save edits) — persist screenplay text
         AS-IS, with NO AI. This is for (a) importing an existing screenplay the
         user already has (PDF, Fountain, plain text) and (b) saving hand edits
-        after screenplay_read. It is NOT the way to create a new screenplay: for
+        after screenplay_read. Send the returned revision as base_revision
+        for every replacement. A stale revision returns 409.
+        It is NOT the way to create a new screenplay: for
         that run story_develop -> scenes_generate -> screenplay_generate, which
         write through the platform's quality pipeline.
 
@@ -172,44 +185,17 @@ def register(mcp):
             if not project:
                 raise HTTPException(status_code=404, detail="Project not found")
 
-            # Upsert the screenplay_editor PhaseData (fetch-or-create, mirrors
-            # the Phase 54 PATCH upsert).
-            pd = db.query(database.PhaseData).filter(
-                database.PhaseData.project_id == project.id,
-                database.PhaseData.phase == phase,
-                database.PhaseData.subsection_key == "screenplay_editor",
-            ).first()
-            if pd is None:
-                pd = database.PhaseData(
-                    project_id=project.id,
-                    phase=phase,
-                    subsection_key="screenplay_editor",
-                    content={},
-                )
-                db.add(pd)
-                db.flush()
-            new_content = dict(pd.content or {})
-            new_content["screenplays"] = screenplays
-            pd.content = new_content
-            flag_modified(pd, "content")
-
-            # Reconcile ScreenplayContent (delete-then-recreate, scoped to project)
-            # — same idempotent logic as the Phase 54 PATCH path (D-54-05).
-            db.query(database.ScreenplayContent).filter(
-                database.ScreenplayContent.project_id == str(project.id)
-            ).delete(synchronize_session=False)
-            for sp in screenplays:
-                db.add(database.ScreenplayContent(
-                    project_id=str(project.id),
-                    content=sp.get("content", ""),
-                    formatted_content=sp,
-                ))
-
-            _mark_breakdown_stale(db, project.id)
-            _mark_shotlist_stale(db, project.id)
+            from ...services.screenplays import save, current, match_import
+            if phase != "write" or not screenplays:
+                raise HTTPException(422, "Indicá un guion completo en la fase write.")
+            before = current(db, project_id).get("screenplays", [])
+            pages = match_import(screenplays, before)
+            pd = save(db, project_id, pages, base=base_revision or "", origin="mcp")
+            revision = pd.content["revision"]
             db.commit()
 
             return {
+                "revision":revision,
                 "summary": f"Saved {len(screenplays)} scene(s)",
                 "data": {"project_id": str(project.id), "scene_count": len(screenplays),
                          "scenes": [{"episode_index": s["episode_index"], "title": s["title"]} for s in screenplays]},

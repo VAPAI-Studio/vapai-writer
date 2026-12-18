@@ -13,7 +13,7 @@ This is an **internal tool**, not a market product — scope is script-writing a
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Radix UI, TanStack React Query, react-router-dom, lucide-react, react-markdown, @hello-pangea/dnd
 - **Backend:** FastAPI, Python 3.11, SQLAlchemy 2.0, Pydantic v2 / pydantic-settings
 - **Database:** PostgreSQL 15 with **pgvector** (RAG embeddings, 1536-dim)
-- **AI:** Provider-agnostic via `services/ai_provider.py` — **default provider is Anthropic** (`claude-opus-4-8`); OpenAI (`gpt-4o`) selectable. OpenAI is also used for embeddings (`text-embedding-3-small`). Optional Google Vertex **Imagen** for storyboard image generation.
+- **AI:** Provider-agnostic via `services/ai_provider.py` — **default provider is Anthropic** (`claude-opus-5-5`); OpenAI (`gpt-4o`) selectable. OpenAI is also used for embeddings (`text-embedding-3-small`). Optional Google Vertex **Imagen** for storyboard image generation.
 - **MCP:** Official `mcp` Python SDK, mounted in-process over Streamable HTTP at `/mcp`
 - **Infrastructure:** Docker Compose (db + backend + frontend). Prod: backend on **Railway**, frontend on **Vercel**.
 

@@ -18,139 +18,8 @@ interface ScreenplayEditorViewProps {
   templateConfig: TemplateConfig;
 }
 
-interface Screenplay {
-  episode_index: number;
-  title: string;
-  content: string;
-  error?: string;
-}
+import { buildDocument, splitToScreenplays, canonicalLines, type Screenplay } from '../../lib/screenplay';
 
-/** Merge all screenplays into one continuous document with scene headers. */
-function buildDocument(screenplays: Screenplay[]): string {
-  return screenplays
-    .map((sp, i) => {
-      const header = sp.title ? `${sp.title.toUpperCase()}\n\n` : '';
-      return (i > 0 ? '\n\n\n' : '') + header + sp.content;
-    })
-    .join('');
-}
-
-/**
- * Pure heading-based splitter for the FROM-SCRATCH (zero-originals) case.
- *
- * Splits hand-written text into one scene per screenplay slugline (INT./EXT. …).
- * The heading line becomes the scene `title`; `content` is the body AFTER the
- * heading line — the slugline is STRIPPED from content because `buildDocument`
- * re-prepends `title.toUpperCase()` on render, so keeping the slugline in content
- * too would double-render it. Mirrors generated scenes (title rendered once,
- * content is the body). Sequential `episode_index` 0,1,2…
- *
- * - No recognizable heading in non-empty text → one `{title:"Untitled", content:<all>, episode_index:0}`.
- * - Empty/whitespace text → `[]`.
- * - NEVER returns `[]` for non-empty text.
- *
- * Pure (no React/DOM deps) so it is unit-testable in isolation later.
- */
-function splitByHeadings(text: string): Screenplay[] {
-  if (!text.trim()) return [];
-
-  // Slugline at line start (optional leading spaces): INT./EXT./INT./EXT./I/E/E/I etc.
-  const headingRe = /^\s*(INT\.?\/?EXT\.?|EXT\.?\/?INT\.?|INT\.?|EXT\.?|I\/E|E\/I)[\s.]/i;
-
-  const lines = text.split('\n');
-  const scenes: Screenplay[] = [];
-  let currentTitle: string | null = null;
-  let currentBody: string[] = [];
-  const preamble: string[] = []; // text before the first slugline (e.g. FADE IN:, title page)
-
-  const flush = () => {
-    if (currentTitle === null) return;
-    // Strip a single immediately-following blank line from the body start.
-    if (currentBody.length > 0 && currentBody[0].trim() === '') {
-      currentBody = currentBody.slice(1);
-    }
-    scenes.push({
-      episode_index: scenes.length,
-      title: currentTitle.trim(),
-      content: currentBody.join('\n').replace(/\n+$/, ''),
-    });
-    currentBody = [];
-  };
-
-  for (const line of lines) {
-    if (headingRe.test(line)) {
-      flush();
-      currentTitle = line.trim();
-    } else if (currentTitle !== null) {
-      currentBody.push(line);
-    } else {
-      // Before the first heading: keep it (WR-01 — never drop preamble like FADE IN:).
-      preamble.push(line);
-    }
-  }
-  flush();
-
-  if (scenes.length === 0) {
-    // Non-empty text without any recognizable heading → single Untitled scene.
-    return [{ episode_index: 0, title: 'Untitled', content: text.trim() }];
-  }
-
-  // Preserve any preamble before the first slugline as a leading "Untitled" scene
-  // (WR-01: otherwise FADE IN: / a title page typed before scene 1 is lost on save).
-  const preambleText = preamble.join('\n').trim();
-  if (preambleText) {
-    scenes.unshift({ episode_index: 0, title: 'Untitled', content: preambleText });
-    scenes.forEach((s, i) => (s.episode_index = i)); // re-index after unshift
-  }
-  return scenes;
-}
-
-/** Re-split edited document back into individual screenplays using original titles as anchors. */
-function splitToScreenplays(text: string, originals: Screenplay[]): Screenplay[] {
-  if (originals.length === 0) return splitByHeadings(text);
-  if (originals.length === 1) {
-    const o = originals[0];
-    let cleaned = text;
-    const titleUp = o.title?.toUpperCase();
-    if (titleUp && cleaned.startsWith(titleUp)) {
-      cleaned = cleaned.slice(titleUp.length).replace(/^\n+/, '');
-    }
-    return [{ ...o, content: cleaned.trim() }];
-  }
-
-  // Find each title in the document to determine section boundaries
-  const anchors: { idx: number; titleLen: number; origIdx: number }[] = [];
-  let searchFrom = 0;
-  for (let i = 0; i < originals.length; i++) {
-    const titleUp = originals[i].title?.toUpperCase();
-    if (!titleUp) continue;
-    const idx = text.indexOf(titleUp, searchFrom);
-    if (idx !== -1) {
-      anchors.push({ idx, titleLen: titleUp.length, origIdx: i });
-      searchFrom = idx + titleUp.length;
-    }
-  }
-
-  if (anchors.length === 0) {
-    return [{ ...originals[0], content: text.trim() }];
-  }
-
-  return anchors.map((a, i) => {
-    const contentStart = a.idx + a.titleLen;
-    const contentEnd =
-      i < anchors.length - 1 ? findSectionBreak(text, anchors[i + 1].idx) : text.length;
-    const content = text.slice(contentStart, contentEnd).replace(/^\n+/, '').replace(/\n+$/, '');
-    return { ...originals[a.origIdx], content };
-  });
-}
-
-function findSectionBreak(text: string, nextTitleIdx: number): number {
-  // Walk back from the next title to find the triple-newline separator
-  const tripleNl = text.lastIndexOf('\n\n\n', nextTitleIdx);
-  return tripleNl !== -1 && tripleNl > 0 ? tripleNl : nextTitleIdx;
-}
-
-/** Split text into pages of LINES_PER_PAGE lines each. */
 function paginateText(text: string): string[] {
   const lines = text.split('\n');
   const pages: string[] = [];
@@ -169,6 +38,8 @@ export function ScreenplayEditorView({
   const queryClient = useQueryClient();
   const raw = phaseData?.content as Record<string, any> | null;
   const screenplays: Screenplay[] = raw?.screenplays || [];
+  const base = useRef<{revision: string, scenes: Screenplay[]}>({revision:'',scenes:[]});
+  const [warning, setWarning] = useState('');
   const fullDocument = useMemo(() => buildDocument(screenplays), [screenplays]);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -228,8 +99,10 @@ export function ScreenplayEditorView({
     mutationFn: (updated: Screenplay[]) =>
       api.updateSubsectionData(projectId, phase, subsection.key, {
         screenplays: updated,
+        base_revision: base.current.revision,
       }),
     onSuccess: () => {
+      queryClient.invalidateQueries({queryKey:['editorial',projectId]});
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.SUBSECTION_DATA(projectId, phase, subsection.key),
       });
@@ -238,7 +111,20 @@ export function ScreenplayEditorView({
     },
   });
 
-  const handleSave = () => saveMutation.mutate(splitToScreenplays(editText, screenplays));
+  const handleSave = () => {
+    const scenes = splitToScreenplays(editText, base.current.scenes);
+    const before = canonicalLines(editText), after = canonicalLines(buildDocument(scenes));
+    if (before !== after) {
+      const result = after.split('\n');
+      const line = before.split('\n').findIndex((l, i) => l !== result[i]);
+      setWarning('No se pudo reconstruir el guion cerca de la línea ' + (line + 1));
+      return;
+    }
+    if (scenes.length < base.current.scenes.length && !window.confirm(
+      'El guion pasa de ' + base.current.scenes.length + ' a ' + scenes.length + ' escenas. ¿Guardar esta revisión?')) return;
+    setWarning('');
+    saveMutation.mutate(scenes);
+  };
 
   // Push the completed screenplay to vapai-studio. Feedback is shown inline via an
   // alert banner below the toolbar (the app has no toast system).
@@ -274,6 +160,9 @@ export function ScreenplayEditorView({
   };
 
   const startEditing = () => {
+    base.current = {revision: raw?.revision || '', scenes: screenplays};
+    setWarning('');
+    saveMutation.reset();
     // From an existing screenplay, seed the buffer with the full document; from
     // an empty project (no scenes yet) start with a blank buffer so the writer
     // begins from scratch (D-54-02).
@@ -462,6 +351,10 @@ export function ScreenplayEditorView({
         </div>
       )}
 
+      {isEditing && (warning || saveMutation.isError) && <div role="alert" className="p-3 bg-red-950 text-sm">
+        {warning || saveMutation.error?.message || 'Error al guardar'} · Tu texto sigue abierto.{' '}
+        <a className="underline" download="borrador.fountain" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(editText)}>Descargar borrador</a>
+      </div>}
       {/* ── Content ── */}
       {isEditing ? (
         /* ─── Edit mode: full-document textarea ─── */
@@ -469,7 +362,7 @@ export function ScreenplayEditorView({
           <div className="max-w-[680px] mx-auto py-8 px-4">
             <div className="relative">
               <textarea
-                ref={editRef}
+                ref={editRef} readOnly={saveMutation.isPending}
                 value={editText}
                 onChange={(e) => {
                   setEditText(e.target.value);
@@ -574,6 +467,7 @@ export function ScreenplayEditorView({
         phase={phase}
         subsectionKey={subsection.key}
         episodeIndex={compareIndex ?? 0}
+        baseRevision={raw?.revision || ''}
         currentTitle={screenplays[compareIndex ?? 0]?.title ?? ''}
         currentContent={screenplays[compareIndex ?? 0]?.content ?? ''}
       />

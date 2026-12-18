@@ -6,39 +6,70 @@ from typing import Dict, List, Optional
 
 from ..config import settings
 from ..templates import get_template
-from . import doctrine_service
-from .ai_provider import chat_completion, chat_completion_stream
+from ..utils.screenplay_split import clean_generated_headings
+from . import doctrine_service, dramatic_action, editorial, rehearsal
+from .ai_provider import OutputTruncated, chat_completion, chat_completion_stream
 
 logger = logging.getLogger(__name__)
 
+CONTINUITY_RULE = """Use a single slugline for uninterrupted action in one place and time.
+Keep changes of tactic, entrances, escalation and resolution inside the scene.
+When continuing the same action, go straight to new action or dialogue. Never repeat
+the heading, add a CONTINUOUS slug or invent a time jump just to mark a beat.
+Keep headings for actual changes of location, time, and returns after a cutaway."""
+
+ENDING_RULE = """Pay off the central dramatic question posed by the original premise.
+A dilemma in a logline is a question for the film to answer. Show which course the character took
+and let us see or hear the immediate result. For a physical predicament, show its actual outcome.
+Starting to act, a look, or a clever line alone can still leave the decisive action missing.
+If the action depends on another person, track the intended recipient and the order of events.
+Telling someone what you plan to say is not the same as delivering the message to its recipient.
+Test the ending without the outline: can the audience tell what actually happened? Replace the weak beat
+and cut on the first satisfying payoff. Avoid a second ending, a lesson or a summary.
+Respect any explicit instruction to cut earlier, keep an exact last line, end on a joke, leave a question
+open or use a cliffhanger. Do not infer that instruction from the outline's own indecision."""
+
+
+def _check_closure(data, scene_text):
+    """A confident score cannot override missing or reversed evidence on the page."""
+    check = data.get("ending_check")
+    notes = data["notes"]
+    text = " ".join(scene_text.split())
+
+    def locate(value):
+        if not isinstance(value, str):
+            return None
+        fragment = " ".join(value.strip(' «»“”"').split())
+        if not fragment or text.count(fragment) != 1:
+            return None
+        return text.index(fragment), len(fragment)
+
+    if not isinstance(check, dict):
+        check = {}
+    status = check.get("status")
+    evidence = locate(check.get("evidence"))
+    prior = check.get("prerequisite")
+    start = locate(prior)
+    if (not evidence or (prior and not start)
+            or status not in ("pending", "overextended", "paid", "explicit_open")):
+        data.pop("ending_check", None)
+        data["closure"] = None
+        notes["closure"] = "No se pudo verificar el cierre con una cita única del borrador. Revisá la última acción."
+    elif status != "explicit_open" and start and start[0] + start[1] > evidence[0]:
+        data["closure"] = min(3, data["closure"])
+        check["status"] = "pending"
+        check.pop("outcome", None)
+        notes["closure"] = (
+            f"«{check['evidence']}» aparece antes de «{prior}». "
+            "Comprobá el orden y mostrá la consecuencia cuando ya pueda ocurrir."
+        )
+    elif status in ("pending", "overextended"):
+        data["closure"] = min(3, data["closure"])
+
 
 def _read_episode_text_by_index(db, project_id) -> str:
-    """Reconstruct an episode's screenplay text from ScreenplayContent rows,
-    joined STRICTLY by formatted_content.episode_index — never positionally.
-
-    Project memory: ScreenplayContent has NO reliable order; positional joins bit
-    the project twice (v6.0 WR-01, v7.0 ph50). created_at is only second-resolution
-    on SQLite, so it is used ONLY as a newest-first tiebreaker (first match per
-    index wins = newest row for that index), mirroring
-    breakdown_service._align_screenplay_to_scenes. Rows lacking episode_index or
-    with empty content are skipped. Values are joined in ascending episode_index
-    order with a blank line between scenes.
-    """
-    from ..models.database import ScreenplayContent
-
-    rows = (
-        db.query(ScreenplayContent)
-        .filter(ScreenplayContent.project_id == str(project_id))
-        .order_by(ScreenplayContent.created_at.desc(), ScreenplayContent.id.desc())
-        .all()
-    )
-    by_index: Dict[int, str] = {}
-    for r in rows:
-        idx = (getattr(r, "formatted_content", None) or {}).get("episode_index")
-        if idx is None or not r.content:
-            continue
-        by_index.setdefault(idx, r.content)  # first wins = newest (rows are newest-first)
-    return "\n\n".join(by_index[i] for i in sorted(by_index))
+    from .screenplays import read_document
+    return read_document(db, project_id)
 
 
 class TemplateAIService:
@@ -308,7 +339,7 @@ Return a JSON object: {{"characters": [{{"item_type": "<group item_type>", "name
         else:
             count_instruction = f"Generate {count_pref} scenes."
 
-        prompt = f"""You are an expert short film screenwriting assistant specializing in scene structure planning.
+        prompt = f"""You are a screenwriting assistant specializing in scene structure planning.
 
 ## Project Context
 {project_context}
@@ -328,7 +359,7 @@ Return a JSON object: {{"characters": [{{"item_type": "<group item_type>", "name
 {"### Additional Guidance" + chr(10) + guidance if guidance else ""}
 
 ### Scene Field Requirements
-Each scene uses these 10 fields. All fields are essential:
+Use the ten keys for compatibility. For inapplicable beats use an empty string. Indicate the function of this scene, what it enables, and what would be lost by cutting it.
 
 {field_instructions}
 
@@ -336,23 +367,34 @@ Each scene uses these 10 fields. All fields are essential:
 - Explicitly reference the story beats from the project context. Each scene should map to one or more specific beats.
 - Reference characters BY NAME. Show which characters appear in each scene and what they want.
 - Each scene's summary should be a clear, visual one-line description.
+- Count scenes by changes of place or time. A continuous encounter in one space is ONE scene, even when it has many beats. Never split it to give each beat a heading or fabricate time passing.
 - The push_forward field should create clear causal or thematic connections between scenes.
-- Ensure the overall scene sequence covers the complete story arc from opening hook through resolution.
+- Honor the requested endpoint and format. An open question, held beat or punchline may be the intended ending.
+{dramatic_action.ACTION_RULE}
+Place a clue in inciting_incident or turning_point when needed, and a choice and its immediate cost
+in climax and fallout where relevant. Make a discovery intelligible without the synopsis.
+{dramatic_action.IMAGE_RULE}
+{ENDING_RULE}
 
 Return a JSON object with key "scenes" containing an array of scene objects. Each scene object must
 have all 10 field keys (summary, arena, inciting_incident, goal, subtext, turning_point, crisis,
 climax, fallout, push_forward)."""
 
         try:
-            text = await chat_completion(
-                messages=[
-                    {"role": "system", "content": "You are an expert short film scene structure planner. Return valid JSON only."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.8,
-                max_tokens=4000,
-                json_mode=True,
-            )
+            messages = [
+                {"role": "system", "content": "You are a scene structure planner. Return valid JSON only. Keep each field short and playable."},
+                {"role": "user", "content": prompt},
+            ]
+            try:
+                text = await chat_completion(
+                    messages=messages, temperature=0.8, max_tokens=5000,
+                    json_mode=True, effort="medium",
+                )
+            except OutputTruncated:
+                text = await chat_completion(
+                    messages=messages, temperature=0.8, max_tokens=8000,
+                    json_mode=True, effort="low",
+                )
             result = json.loads(text)
             return {"scenes": result.get("scenes", [])}
         except Exception as e:
@@ -402,7 +444,9 @@ Return only the synopsis prose."""
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.3,
-                max_tokens=700,
+                # Leave room for 400 words of Spanish prose and provider overhead.
+                max_tokens=1600,
+                effort="low",
                 json_mode=False,
             )
             updated = (text or "").strip()
@@ -426,8 +470,9 @@ Return only the synopsis prose."""
         prev_scene_text: str,
         project_context: str,
         doctrine: str = "",
+        is_final: bool = False,
     ) -> Optional[Dict]:
-        """Score ONE written scene against the 5-axis quality rubric.
+        """Score ONE written scene, adding closure only at the actual ending.
 
         Returns a dict {axis: int(1-5), ..., "notes": {axis: "actionable note"}}
         or None on any failure (caller treats None as "skip rewrite" — the
@@ -438,6 +483,29 @@ Return only the synopsis prose."""
             if prev_scene_text
             else ""
         )
+        axes = self.RUBRIC_AXES + (("closure",) if is_final else ())
+        shape = {axis: 3 for axis in axes}
+        shape["notes"] = {axis: "..." for axis in axes}
+        shape["action_checks"] = {
+            axis: None for axis in dramatic_action.AXES if is_final or axis != "last_image"
+        }
+        ending = ""
+        if is_final:
+            shape = {"ending_check": {"question": "...", "prerequisite": "", "evidence": "...", "outcome": "...", "status": "..."}, **shape}
+            ending = f"""- closure: score the ending itself, separately from the scene turn.
+{ENDING_RULE}
+First answer ending_check from the original brief and the actual page. Treat the scene intent as
+a fallible draft. State the concrete question. In prerequisite quote the line that makes the
+decisive act possible (e.g. the recipient answers). Use an empty string if none is required on this page.
+In evidence quote the decisive act itself or, if pending, the last attempt. Both quotes must each be a
+unique, literal, continuous fragment copied from this scene, no added quotation marks or ellipses.
+Report only the consequence already witnessed by the cut. Check who heard or saw that fragment, and when.
+Try to disprove your answer using the last lines. Do not credit an action still pending at the cut.
+Use status pending (1-3) if opposite outcomes are still possible for that question, overextended (1-3)
+if an extra ending blunts the payoff, paid (4-5) if delivered, or explicit_open only for ambiguity
+requested by the author or format. Score silent endings too. Write notes.closure and the check in the
+screenplay language. Si el guion está en español, redactá la nota en español. Citá el instante preciso."""
+            ep = {k: v for k, v in ep.items() if k not in ("climax", "fallout", "push_forward")}
         prompt = f"""You are a demanding story editor scoring a single screenplay scene against a fixed rubric. Be strict and specific — reward only what is actually on the page.
 
 ## Project context (for tone/identity reference)
@@ -455,11 +523,13 @@ Return only the synopsis prose."""
 - escalation: opposed wants pursued through changing tactics; pressure rises. (1 = repetitive/flat; 5 = genuine escalation.)
 - voice_distinction: each character's lines are attributable without the cue. (1 = interchangeable voices; 5 = distinct, consistent voices.)
 - tone_identity: the scene commits to the story's tone/genre and avoids generic AI clichés. (1 = generic/cliché; 5 = specific and identity-true.)
+{ending}
+{dramatic_action.instructions(is_final)}
 
-For each axis give an integer 1-5 and a SHORT actionable note (one sentence) on the single most important fix. If the axis is already strong, the note may say so.
+The author and scene function take precedence. A direct confession can earn a 5. Score inapplicable axes as null (silent scenes, pauses, resolutions). For each applicable axis give an integer 1-5 and a SHORT actionable note (one sentence) on the single most important fix. If the axis is already strong, the note may say so.
 
 Return ONLY a JSON object of exactly this shape:
-{{"subtext": 3, "scene_turn": 3, "escalation": 3, "voice_distinction": 3, "tone_identity": 3, "notes": {{"subtext": "...", "scene_turn": "...", "escalation": "...", "voice_distinction": "...", "tone_identity": "..."}}}}"""
+{json.dumps(shape)}"""
 
         try:
             text = await chat_completion(
@@ -467,19 +537,36 @@ Return ONLY a JSON object of exactly this shape:
                     {"role": "system", "content": "You are a rigorous screenplay story editor. Return only valid JSON matching the requested shape."},
                     {"role": "user", "content": prompt},
                 ],
-                max_tokens=1500,
+                max_tokens=3400 if is_final else 2600,
                 json_mode=True,
                 effort="medium",
             )
             data = json.loads(text)
+            # Ignore unsolicited scores on intermediate scenes and tolerate
+            # old model responses without claiming a review of the ending.
+            if not is_final or type(data.get("closure")) is not int or not 1 <= data["closure"] <= 5:
+                data.pop("closure", None)
             # Validate shape: every axis must be an int 1-5.
             for axis in self.RUBRIC_AXES:
                 val = data.get(axis)
-                if not isinstance(val, int) or not (1 <= val <= 5):
+                if axis in data and val is None:
+                    continue
+                if type(val) is not int or not (1 <= val <= 5):
                     logger.warning(f"Critique missing/invalid axis '{axis}': {val!r}")
                     return None
             if not isinstance(data.get("notes"), dict):
                 data["notes"] = {}
+            if "closure" in data:
+                _check_closure(data, scene_text)
+            # An optional, quote-backed finding, independent of the five numeric scores.
+            # Missing or ambiguous quotes never authorize an automatic intervention.
+            checks = dramatic_action.verified_checks(data.pop("action_checks", None), scene_text, is_final)
+            if isinstance(data.get("ending_check"), dict) and data["ending_check"].get("status") == "explicit_open":
+                checks.pop("last_image", None)
+            if checks:
+                data["action_checks"] = checks
+                for key, finding in checks.items():
+                    data["notes"][key] = finding["note"]
             return data
         except Exception as e:
             logger.error(f"Scene critique error: {e}")
@@ -487,10 +574,14 @@ Return ONLY a JSON object of exactly this shape:
 
     def _weak_axes(self, critique: Dict, threshold: int) -> List[str]:
         """Axes scoring below threshold, worst first."""
-        scored = [(axis, critique.get(axis, 5)) for axis in self.RUBRIC_AXES]
+        scored = [(axis, critique.get(axis, 5)) for axis in (*self.RUBRIC_AXES, "closure")]
         weak = [(axis, val) for axis, val in scored if isinstance(val, int) and val < threshold]
         weak.sort(key=lambda t: t[1])
-        return [axis for axis, _ in weak]
+        gaps = [
+            key for key, finding in critique.get("action_checks", {}).items()
+            if finding["status"] == "gap"
+        ]
+        return gaps + [axis for axis, _ in weak]
 
     async def _rewrite_scene(
         self,
@@ -504,6 +595,7 @@ Return ONLY a JSON object of exactly this shape:
         character_block: str,
         prev_scene_text: str,
         doctrine: str = "",
+        draft_model: Optional[str] = None,
     ) -> Optional[str]:
         """Rewrite ONE scene addressing the critique's weak axes.
 
@@ -512,16 +604,19 @@ Return ONLY a JSON object of exactly this shape:
         """
         summary = ep.get("summary", f"Scene {i + 1}")
         notes = critique.get("notes", {}) if isinstance(critique.get("notes"), dict) else {}
-        fix_lines = "\n".join(
-            f"- {axis} (scored {critique.get(axis)}): {notes.get(axis, 'strengthen this dimension')}"
-            for axis in weak_axes
-        )
+        def fix(axis):
+            check = critique.get("action_checks", {}).get(axis)
+            if check:
+                return f"- {axis} near «{check['anchor']}»: {check['note']}"
+            return f"- {axis} (scored {critique.get(axis)}): {notes.get(axis, 'strengthen this dimension')}"
+
+        fix_lines = "\n".join(fix(axis) for axis in weak_axes)
         prev_block = (
             f"## Previous scene (match its tone, voice, and continuity):\n{prev_scene_text}\n\n"
             if prev_scene_text
             else ""
         )
-        prompt = f"""You are an expert screenwriter revising one scene of a screenplay. A story editor scored the current draft and flagged specific weaknesses. Rewrite the WHOLE scene to fix them — do not patch a line here and there; deliver a stronger full scene that keeps the same story events and continuity.
+        prompt = f"""You are an expert screenwriter revising one scene of a screenplay. A story editor scored the current draft and flagged specific weaknesses. Deliver the full revised scene with the smallest effective change.
 
 ## Project context
 {project_context}
@@ -536,7 +631,13 @@ Return ONLY a JSON object of exactly this shape:
 {doctrine}## Fix these weaknesses (from the story editor)
 {fix_lines}
 
-Keep the same plot events, characters, and place in the sequence. Preserve strict industry-standard screenplay layout (scene heading on its own line, ALL-CAPS character cues, parentheticals on their own line, blank lines between elements). Keep subtext beneath the dialogue — never have a character state a feeling or goal outright.
+Preserve established facts, characters, the author's choices and screenplay layout. Allow direct language when earned.
+{dramatic_action.ACTION_RULE}
+{"Repair the missing link where it occurs. Prefer a small earlier change over explaining the choice afterwards." if any(k in weak_axes for k in dramatic_action.AXES) else ""}
+{dramatic_action.IMAGE_RULE if "last_image" in weak_axes else ""}
+{"Replace the last beat if necessary to complete the action or remove a redundant ending. When the planned ending caused the problem, correct it." if "closure" in weak_axes else "Keep the same plot events."}
+{CONTINUITY_RULE}
+{ENDING_RULE if "closure" in critique else ""}
 
 Output the screenplay NATIVELY as plain text (NOT JSON, no markdown code fences).
 The FIRST line MUST be exactly:
@@ -550,6 +651,7 @@ Then, beneath it, the full rewritten screenplay body."""
                     {"role": "user", "content": prompt},
                 ],
                 max_tokens=8000,
+                anthropic_model=draft_model,
                 json_mode=False,
                 thinking=True,
                 effort="high",
@@ -589,6 +691,10 @@ Then, beneath it, the full rewritten screenplay body."""
 - setups with no payoff, or payoffs with no setup;
 - a character whose voice drifts or contradicts across scenes;
 - repeated images, lines, or beats that should vary.
+{dramatic_action.ACTION_RULE}
+{dramatic_action.IMAGE_RULE}
+{CONTINUITY_RULE}
+{ENDING_RULE}
 
 ## Project context
 {project_context}
@@ -659,6 +765,8 @@ If nothing needs changing, return {{"revisions": []}}."""
         Empty source text returns "" (caller decides whether to write).
         """
         WORD_CAP = 250  # bounded — D2: not the full prior script; caps prompt size
+        from .screenplays import current, assert_revision
+        revision = current(db, project.id).get("revision")
         scene_text = _read_episode_text_by_index(db, project.id)
         if not scene_text.strip():
             return ""
@@ -683,6 +791,9 @@ Return only the summary prose."""
             max_tokens=500,
             json_mode=False,
         )
+        assert_revision(db, project.id, revision)
+        if scene_text != _read_episode_text_by_index(db, project.id):
+            raise RuntimeError("El guion cambió durante el resumen.")
         return (text or "").strip()
 
     async def reconcile_slot_plan(
@@ -983,6 +1094,10 @@ Return ONLY the JSON object."""
         guidance: str,
         synopsis: str,
         prev_scene_text: str,
+        is_final: bool = False,
+        draft_model: Optional[str] = None,
+        simulate_action: bool = False,
+        single_take: bool = False,
     ) -> Dict:
         """Generate ONE scene's screenplay via the improved phases 45-48 path.
 
@@ -1022,9 +1137,9 @@ Return ONLY the JSON object."""
             f"""{character_section}
 
 ## Character Voice
-Give each named character a DISTINCT, CONSISTENT voice — distinct vocabulary, rhythm, formality, and verbal tics — so that two characters in the same scene never sound interchangeable. Where a character has no explicit voice cues, establish a voice for them and keep it consistent with how they have already spoken in earlier scenes (visible via the previous-scene text and the running synopsis above).
+Give each named character a DISTINCT, CONSISTENT voice — distinct vocabulary, rhythm, formality, and tactics — so that two characters in the same scene never sound interchangeable. Where a character has no explicit voice cues, establish a voice for them and keep it consistent with how they have already spoken in earlier scenes (visible via the previous-scene text and the running synopsis above).
 
-Before writing, derive a quick voice profile for each character in this scene from the fields above — their register (formal vs. slang), sentence length and rhythm, a verbal tic or two, and the subject they deflect away from. Then hold to it. The test: a reader should be able to tell who is speaking from the line alone, with the character cue removed. Never let two characters phrase things the same way."""
+Before writing, derive a quick voice profile for each character in this scene from the fields above — their register (formal vs. slang), sentence length and rhythm, listener-specific behavior, and the subject they deflect away from. Then hold to it. The test: a reader should be able to tell who is speaking from the line alone, with the character cue removed. Never let two characters phrase things the same way."""
             if character_section
             else ""
         )
@@ -1050,6 +1165,19 @@ Before writing, derive a quick voice profile for each character in this scene fr
         # scenes 2..N read it from cache instead of reprocessing ~5-15KB each.
         # The full prompt text (prefix + tail) still contains every anchor
         # substring the tests assert — only WHERE each lives changed.
+        planned = None
+        if simulate_action:
+            try:
+                planned = await rehearsal.simulate(
+                    dict(encargo=project_context, escena_objetivo=ep, previa=prev_scene_text[-3600:],
+                         indicaciones=guidance, personajes=character_section, final=is_final,
+                         resumen_anterior=synopsis, duracion=runtime_target),
+                    model=draft_model, attempts=1 if single_take else 2,
+                )
+            except ValueError:
+                if single_take:
+                    raise
+                logger.warning("Could not validate rehearsal for scene %d", i + 1)
         stable_prefix = f"""You are an expert screenwriter.
 
 ## Project Context
@@ -1063,12 +1191,13 @@ Before writing, derive a quick voice profile for each character in this scene fr
 
 ## Screenwriting Craft
 Apply these craft principles to EACH scene (distinct from the layout rules below):
-- Subtext: characters pursue their wants indirectly, so what they SAY rarely equals what they MEAN. Never let a character announce a feeling or a goal outright — that is on-the-nose dialogue and it is banned. Instead use concrete techniques: answer a question with a different question; deflect or change the subject; say the opposite of what is felt; leave a sentence unfinished; let a mundane surface topic (an object, a chore, an errand) carry the real conflict underneath. The emotion should be legible from behavior and evasion, not stated.
+- Subtext: avoid on-the-nose exposition. Let a confession land directly when it breaks a pattern. Voice comes from what someone wants from THIS listener, their tactics, region, and what they avoid. Honor approved lines. Do not invent tics.
 - Action economy: keep action lines lean and economical — present tense, concrete verbs, no filler or stage-direction padding.
 - Show, don't tell: reveal character and emotion through visible behavior and action, with no internal or unfilmable description (no "she feels…", "he realizes…", "remembers that…"). If an emotion matters, externalize it — a gesture, a look, what a character does with their hands or with a nearby object.
-- Every scene must turn: the dramatic value at stake (safe/threatened, trust/betrayal, hope/despair, winning/losing) must flip between the top of the scene and its end. If nothing changes, it is not a scene — find the turn. Enter the scene as late as possible and leave the moment its turn lands; cut the throat-clearing at both ends.
-- Conflict and escalation: give the characters present opposed wants and let them pursue those wants through changing tactics — a character who fails with one approach tries a different one, raising the pressure rather than repeating the beat.
+- Scene function: challenge the maxim "every scene must turn". Build an earned change when appropriate. A setup, quiet pause, repetition with changed meaning or final image may be the point.
+- Conflict and escalation: vary tactics when pressure is needed. Do not impose an obstacle on a scene that needs stillness.
 - Pacing and white space: vary the rhythm — break dense action into shorter beats and let white space carry tension; never wall-of-text.
+{dramatic_action.ACTION_RULE}
 
 ## Tone and Identity
 This screenplay has a specific identity — read the genre, tone, and (for series) the bible's tone-and-style notes from the Project Context above, and commit to them. Every scene should feel like it belongs to THIS story and no other: let the tone shape word choice, the kind of imagery, the density of the prose, and the pace of the dialogue. Prefer concrete, specific, sensory detail rooted in this world over generic coverage.
@@ -1081,6 +1210,7 @@ Avoid the tells of generic AI-written screenplays. In particular:
 
 Write a proper screenplay for each scene using strict industry-standard layout:
 - The scene heading (INT./EXT. LOCATION - TIME) is on its OWN line.
+{CONTINUITY_RULE}
 - Action lines are present-tense, visual, and describe only what can be seen or heard.
 - Character cues are in ALL CAPS on their own line above the dialogue.
 - Parentheticals (wrylies) go on their OWN line beneath the character cue.
@@ -1099,35 +1229,45 @@ Scene summary: "{summary}"
 
 ## Full scene data:
 {json.dumps(ep, indent=2)}
+{rehearsal.stage_direction(planned) if planned else ""}
 
 ## How to use the scene data
 Treat the fields above as the dramatic engine of this scene, not as notes to transcribe:
 - goal: what the point-of-view character is actively trying to get in this scene — every beat should serve or obstruct it.
-- subtext: the real emotional current under the dialogue — keep it beneath the surface; do NOT have anyone say it aloud.
-- turning_point / crisis / climax: the scene must build to and pass through its turn — the value at stake flips here; make that shift land through action and behavior.
-- fallout: the immediate cost or consequence the turn leaves behind.
-- push_forward: end the scene on a beat that opens a question or pressure the next scene must answer — a hook, not a tidy resolution.
+- subtext: use indirect action if helpful. Respect necessary direct language.
+- turning_point / crisis / climax: use the beats that serve the scene's function.
+- fallout and push_forward: include only when appropriate. Stop at the requested cut, even if more was planned.
 Do not restate these labels in the screenplay; dramatize them.
+{dramatic_action.IMAGE_RULE if is_final else ""}
+{ENDING_RULE if is_final else "This is not the ending. Leave the final payoff and author-specified last line for the actual last scene."}
 
 {f'Custom guidance: {guidance}' if guidance else ''}"""
 
         try:
             logger.info(f"Generating script for scene {i + 1}/{total}: {summary}")
-            text = await chat_completion(
-                messages=[
-                    {"role": "system", "content": "You are an expert screenwriter who lays out scenes in industry-standard screenplay format. Return the screenplay as native plain text only — no JSON, no markdown code fences."},
-                    {"role": "system", "content": stable_prefix},
-                    {"role": "user", "content": volatile_task}
-                ],
-                temperature=0.7,
-                max_tokens=8000,
-                json_mode=False,
-                thinking=True,
-                effort="high",
-                cache_system=True,
-            )
+            messages = [
+                {"role": "system", "content": "You are an expert screenwriter who lays out scenes in industry-standard screenplay format. Return the screenplay as native plain text only — no JSON, no markdown code fences."},
+                {"role": "system", "content": stable_prefix},
+                {"role": "user", "content": volatile_task},
+            ]
+            try:
+                text = await chat_completion(
+                    messages=messages, temperature=0.7, max_tokens=8000, json_mode=False,
+                    thinking=not single_take, effort="medium" if single_take else "high",
+                    cache_system=not single_take, anthropic_model=draft_model,
+                )
+            except OutputTruncated:
+                if single_take:
+                    raise
+                text = await chat_completion(
+                    messages=messages, temperature=0.7, max_tokens=10000, json_mode=False,
+                    thinking=False, effort="medium", cache_system=True, anthropic_model=draft_model,
+                )
 
-            return self._parse_native_scene(text, summary, i)
+            result = self._parse_native_scene(text, summary, i)
+            if simulate_action:
+                result["_rehearsal"] = planned.model_dump() if planned else None
+            return result
         except Exception as e:
             logger.error(f"Script generation error for scene {i + 1}: {e}")
             return {
@@ -1194,6 +1334,9 @@ Do not restate these labels in the screenplay; dramatize them.
         if not episodes:
             return {"screenplays": [], "error": "No episodes/scenes provided to write scripts for."}
 
+        brief = editorial.Brief(**config.get("_brief", {}))
+        if guidance:
+            project_context += "\nAuthor direction (binding): " + guidance
         # Build the character section ONCE (it does not vary per scene). Reuses
         # the empty-list-safe _build_character_section: an absent/empty
         # _characters yields "" so the prompt is byte-identical to Phase 46 (D-47-04).
@@ -1213,6 +1356,7 @@ Do not restate these labels in the screenplay; dramatize them.
         critique_enabled = getattr(settings, "SCREENPLAY_CRITIQUE_ENABLED", False)
         threshold = getattr(settings, "SCREENPLAY_CRITIQUE_THRESHOLD", 4)
         rubric_scores = []  # per-scene critique metadata for _meta (Phase 3)
+        rehearsals = []
 
         # Craft doctrine (books Phase 2): format-tagged book concepts fetched by
         # the wizard endpoint and stowed in config. Empty list → every block
@@ -1221,7 +1365,19 @@ Do not restate these labels in the screenplay; dramatize them.
         critique_doctrine = doctrine_service.critique_block(doctrine_cards)
 
         screenplays = []
+        sent = {}
+        positions = config.get("_positions") or {}
+        numbers = [positions.get(ep.get("source_id"), i + 1) for i, ep in enumerate(episodes)]
+        total = len(positions) or len(episodes)
         for i, ep in enumerate(episodes):
+            number = numbers[i]
+            is_final = number == total
+
+            def visible(value):
+                return editorial.redact(value, brief, number)
+
+            ep = visible(ep)
+            scene_context = visible(project_context)
             summary = ep.get("summary", f"Scene {i + 1}")
 
             # Delegate the per-scene prompt + LLM call + native parse to the
@@ -1231,28 +1387,54 @@ Do not restate these labels in the screenplay; dramatize them.
                 ep=ep,
                 i=i,
                 total=len(episodes),
-                project_context=project_context,
-                character_section=character_section,
-                scene_outline=scene_outline,
+                project_context=scene_context,
+                character_section=visible(character_section),
+                scene_outline=visible(scene_outline),
                 runtime_target=runtime_target,
-                guidance=guidance,
-                synopsis=synopsis,
-                prev_scene_text=prev_scene_text,
+                guidance=visible(guidance),
+                synopsis=visible(synopsis),
+                prev_scene_text=visible(prev_scene_text),
+                is_final=is_final,
+                draft_model=config.get("_draft_model"),
+                simulate_action=config.get("_simulate", False),
             )
+            if "_rehearsal" in scene:
+                rehearsals.append({"number": number, "plan": scene.pop("_rehearsal")})
 
             # Phase 3: critique the fresh scene and, if any rubric axis is weak,
             # rewrite it once. Gated behind the flag; any critique/rewrite failure
             # leaves the original scene untouched (never aborts a run). Runs BEFORE
             # continuity advances so the improved text feeds later scenes.
             if critique_enabled and "error" not in scene:
+                if "_catalog" in config:
+                    # Shared style instructions are not scene-specific symptoms.
+                    doctrine_cards = doctrine_service.rank(config["_catalog"], summary, config["_format"])
+                    critique_doctrine = doctrine_service.critique_block(doctrine_cards)
+                for c in doctrine_cards:
+                    if "id" in c and ("### " + c["name"] + "  [") in critique_doctrine:
+                        sent[c["id"]] = {k: c[k] for k in ("id", "name", "source")}
                 critique = await self._critique_scene(
-                    scene["content"], ep, prev_scene_text, project_context,
-                    doctrine=critique_doctrine,
+                    scene["content"], ep, visible(prev_scene_text), scene_context,
+                    doctrine=critique_doctrine, is_final=is_final,
                 )
                 if critique is not None:
                     weak = self._weak_axes(critique, threshold)
                     entry = {"episode_index": i, "scores": {a: critique.get(a) for a in self.RUBRIC_AXES}}
-                    if weak:
+                    if critique.get("action_checks"):
+                        entry["action_checks"] = critique["action_checks"]
+                    if "closure" in critique:
+                        entry["scores"]["closure"] = critique["closure"]
+                        if isinstance(critique.get("ending_check"), dict):
+                            entry["ending_check"] = critique["ending_check"]
+                        note = critique["notes"].get("closure")
+                        if isinstance(note, str) and note.strip():
+                            entry["closure_note"] = note.strip()
+                    if weak and config.get("auto_rewrite", False):
+                        if "_catalog" in config:
+                            doctrine_cards = doctrine_service.rank(config["_catalog"], summary, config["_format"], weak)
+                            for c in doctrine_cards:
+                                if ("### " + c["name"] + "  [") in doctrine_service.rewrite_block(doctrine_cards, weak):
+                                    sent[c["id"]] = {k: c[k] for k in ("id", "name", "source")}
                         character_block = self._build_character_section(characters)
                         rewritten = await self._rewrite_scene(
                             scene_text=scene["content"],
@@ -1261,11 +1443,25 @@ Do not restate these labels in the screenplay; dramatize them.
                             ep=ep,
                             i=i,
                             total=len(episodes),
-                            project_context=project_context,
-                            character_block=character_block,
-                            prev_scene_text=prev_scene_text,
+                            project_context=scene_context,
+                            character_block=visible(character_block),
+                            prev_scene_text=visible(prev_scene_text),
                             doctrine=doctrine_service.rewrite_block(doctrine_cards, weak),
+                            draft_model=config.get("_draft_model"),
                         )
+                        if rewritten and not editorial.respects_scene(brief, scene["content"], rewritten, number, is_final):
+                            entry["kept_original"] = True
+                            rewritten = None
+                        if rewritten and any(axis in dramatic_action.AXES for axis in weak):
+                            # Only a gap-driven revision needs a second reading. The original
+                            # is kept on incomplete evidence, author conflicts or a new gap.
+                            after = await self._critique_scene(
+                                rewritten, ep, visible(prev_scene_text), scene_context,
+                                doctrine=critique_doctrine, is_final=is_final,
+                            )
+                            if not dramatic_action.improved(critique, after):
+                                entry["kept_original"] = True
+                                rewritten = None
                         if rewritten:
                             scene = dict(scene)
                             scene["content"] = rewritten
@@ -1285,13 +1481,20 @@ Do not restate these labels in the screenplay; dramatize them.
         # Phase 3: whole-screenplay polish pass — the only step that reads the
         # full script end to end (cross-scene transitions, cumulative pacing,
         # setup/payoff, voice drift). Gated; returns the list unchanged on failure.
-        if getattr(settings, "SCREENPLAY_POLISH_ENABLED", False):
+        complete = numbers == list(range(1, total + 1)) and not any(s.get("error") for s in screenplays)
+        if complete and config.get("auto_rewrite", False) and not brief.reveals and getattr(settings, "SCREENPLAY_POLISH_ENABLED", False):
             screenplays = await self._polish_screenplay(
                 screenplays, project_context,
                 doctrine=doctrine_service.polish_block(doctrine_cards),
             )
 
+        screenplays = clean_generated_headings(screenplays, positions=numbers, protected=brief.protect)
         result = {"screenplays": screenplays, "synopsis": synopsis}
+        if rehearsals:
+            result["rehearsals"] = rehearsals
+        if "_brief" in config:
+            result["final_checks"] = editorial.issues(screenplays, brief)
+            result["sent_cards"] = list(sent.values())
         if rubric_scores:
             result["rubric_scores"] = rubric_scores
         return result
@@ -1335,18 +1538,30 @@ Do not restate these labels in the screenplay; dramatize them.
             for idx, ep in enumerate(episodes)
         )
 
-        return await self._generate_one_scene(
-            ep=episodes[episode_index],
+        brief = editorial.Brief(**config.get("_brief", {}))
+        number = config.get("_scene_number", episode_index + 1)
+
+        def visible(value):
+            return editorial.redact(value, brief, number)
+
+        scene = await self._generate_one_scene(
+            ep=visible(episodes[episode_index]),
             i=episode_index,
             total=len(episodes),
-            project_context=project_context,
-            character_section=character_section,
-            scene_outline=scene_outline,
+            project_context=visible(project_context),
+            character_section=visible(character_section),
+            scene_outline=visible(scene_outline),
             runtime_target=runtime_target,
-            guidance=guidance,
-            synopsis=synopsis,
-            prev_scene_text=prev_scene_text,
+            guidance=visible(guidance),
+            synopsis=visible(synopsis),
+            prev_scene_text=visible(prev_scene_text),
+            is_final=number == (len(config.get("_positions") or {}) or len(episodes)),
+            draft_model=config.get("_draft_model"),
+            simulate_action=config.get("_simulate", False),
         )
+        scene.pop("_rehearsal", None)
+        previous = [{"content": prev_scene_text}] if prev_scene_text else []
+        return clean_generated_headings(previous + [scene], protected=brief.protect, only={len(previous)})[-1]
 
     async def fill_blanks(
         self,

@@ -187,7 +187,10 @@ async def test_orchestrate_uses_session_factory():
     # PhaseData query must return [] so _format_project_context stays on the
     # template branch without trying to read PhaseData attrs off agent mocks.
     mock_db = MagicMock()
+    mock_session.project.template_config = {}
+    mock_session.project.show_id = None
     mock_query = MagicMock()
+    mock_query.filter_by.return_value.first.return_value = None
     mock_db.query.return_value = mock_query
     mock_query.filter.return_value = mock_query
     mock_query.all.return_value = specialist_agents
@@ -243,7 +246,10 @@ async def test_orchestrate_stream_uses_session_factory():
 
     # Build a mock db for the initial specialist query
     mock_db = MagicMock()
+    mock_session.project.template_config = {}
+    mock_session.project.show_id = None
     mock_query = MagicMock()
+    mock_query.filter_by.return_value.first.return_value = None
     mock_db.query.return_value = mock_query
     mock_query.filter.return_value = mock_query
     mock_query.all.return_value = specialist_agents

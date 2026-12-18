@@ -11,10 +11,24 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Type, TypeVar, Uni
 from pydantic import BaseModel
 
 from ..config import settings
+from .usage_budget import reserve
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+
+class OutputTruncated(ValueError):
+    """The model hit its token allowance while producing the response."""
+
+
+def _check_anthropic_stop(response):
+    reason = getattr(response, "stop_reason", None)
+    if reason == "max_tokens":
+        raise OutputTruncated("Incomplete provider response")
+    if reason in ("refusal", "model_context_window_exceeded"):
+        raise ValueError("Response unavailable from provider")
+
 
 # A `system` value can be either a plain string (legacy) or a list of Anthropic
 # content blocks (used for prompt caching — cache_control on the last block).
@@ -30,6 +44,7 @@ _anthropic_client = None
 _MODERN_ANTHROPIC_PREFIXES = (
     "claude-opus-4-7",
     "claude-opus-4-8",
+    "claude-opus-5",
     "claude-sonnet-5",
     "claude-fable-5",
     "claude-mythos-5",
@@ -38,7 +53,7 @@ _MODERN_ANTHROPIC_PREFIXES = (
 
 def _is_modern_anthropic(model: str) -> bool:
     """True when the Anthropic model rejects temperature and uses adaptive
-    thinking + output_config.effort (Opus 4.7/4.8, Sonnet 5, Fable 5, Mythos 5)."""
+    thinking + output_config.effort (Opus 4.7+, Sonnet 5, Fable 5, Mythos 5)."""
     return any(model.startswith(p) for p in _MODERN_ANTHROPIC_PREFIXES)
 
 
@@ -46,7 +61,7 @@ def _get_openai_client():
     global _openai_client
     if _openai_client is None:
         from openai import AsyncOpenAI
-        _openai_client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        _openai_client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY, max_retries=0)
     return _openai_client
 
 
@@ -54,7 +69,7 @@ def _get_anthropic_client():
     global _anthropic_client
     if _anthropic_client is None:
         from anthropic import AsyncAnthropic
-        _anthropic_client = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+        _anthropic_client = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY, max_retries=0)
     return _anthropic_client
 
 
@@ -67,6 +82,7 @@ async def chat_completion(
     thinking: bool = False,
     effort: Optional[str] = None,
     cache_system: bool = False,
+    anthropic_model: Optional[str] = None,
 ) -> str:
     """
     Unified chat completion. Returns the text content of the response.
@@ -76,7 +92,8 @@ async def chat_completion(
             A "system" message's content may be a string, or a list of Anthropic
             content blocks (dicts) to enable fine-grained prompt caching.
         temperature: Sampling temperature. Ignored on modern Anthropic models
-            (Opus 4.7/4.8, Sonnet 5, Fable 5, Mythos 5), which reject it.
+            (Opus 4.7+, Sonnet 5, Fable 5, Mythos 5), which reject it.
+        anthropic_model: per-request model, never a global settings mutation.
         max_tokens: Max tokens in response
         json_mode: If True, request JSON output
         provider: Override the default AI_PROVIDER setting
@@ -90,7 +107,7 @@ async def chat_completion(
 
     if provider == "anthropic":
         return await _anthropic_completion(
-            messages, temperature, max_tokens, json_mode, thinking, effort, cache_system
+            messages, temperature, max_tokens, json_mode, thinking, effort, cache_system, anthropic_model
         )
     else:
         return await _openai_completion(messages, temperature, max_tokens, json_mode)
@@ -112,7 +129,13 @@ async def _openai_completion(
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
 
-    response = await client.chat.completions.create(**kwargs)
+    with reserve(kwargs["model"], kwargs, max_tokens) as record:
+        response = await client.chat.completions.create(**kwargs)
+        record(response)
+    if getattr(response.choices[0], "finish_reason", None) == "length":
+        raise OutputTruncated("Incomplete provider response")
+    if getattr(response.choices[0], "finish_reason", None) == "content_filter":
+        raise ValueError("Response filtered by provider")
     return response.choices[0].message.content
 
 
@@ -203,9 +226,10 @@ async def _anthropic_completion(
     thinking: bool = False,
     effort: Optional[str] = None,
     cache_system: bool = False,
+    model: Optional[str] = None,
 ) -> str:
     client = _get_anthropic_client()
-    model = settings.ANTHROPIC_MODEL
+    model = model or settings.ANTHROPIC_MODEL
     modern = _is_modern_anthropic(model)
 
     system_value, chat_messages = _extract_system(messages)
@@ -236,9 +260,12 @@ async def _anthropic_completion(
     if system_value:
         kwargs["system"] = system_value
 
-    response = await client.messages.create(**kwargs)
+    with reserve(kwargs["model"], kwargs, max_tokens) as record:
+        response = await client.messages.create(**kwargs)
+        record(response)
     if cache_system:
         _log_cache_usage(response, where="chat_completion")
+    _check_anthropic_stop(response)
     text = _first_text_block(response)
 
     # Strip markdown code fences if present (LLM sometimes wraps JSON)
@@ -299,13 +326,10 @@ async def _openai_structured(
         "max_tokens": max_tokens,
     }
 
-    try:
-        # Try the stable API first (available in newer SDK versions)
-        completion = await client.chat.completions.parse(**kwargs)
-        return completion.choices[0].message.parsed
-    except AttributeError:
-        # Fall back to beta API for older SDK versions
-        completion = await client.beta.chat.completions.parse(**kwargs)
+    with reserve(kwargs["model"], [messages, response_model.model_json_schema()], max_tokens) as record:
+        parse = getattr(client.chat.completions, "parse", None) or client.beta.chat.completions.parse
+        completion = await parse(**kwargs)
+        record(completion)
         return completion.choices[0].message.parsed
 
 
@@ -351,7 +375,10 @@ async def _anthropic_structured(
     if not _is_modern_anthropic(model):
         kwargs["temperature"] = temperature
 
-    response = await client.messages.create(**kwargs)
+    with reserve(kwargs["model"], kwargs, max_tokens) as record:
+        response = await client.messages.create(**kwargs)
+        record(response)
+    _check_anthropic_stop(response)
     text = _first_text_block(response)
 
     # Strip markdown code fences if present
@@ -396,10 +423,14 @@ async def _openai_stream(
         "max_tokens": max_tokens,
         "stream": True,
     }
-    response = await client.chat.completions.create(**kwargs)
-    async for chunk in response:
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    with reserve(kwargs["model"], kwargs, max_tokens) as record:
+        if settings.WRITER_LIMIT_USD is not None:
+            kwargs["stream_options"] = {"include_usage": True}
+        response = await client.chat.completions.create(**kwargs)
+        async for chunk in response:
+            record(chunk)
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
 
 
 async def _anthropic_stream(
@@ -432,6 +463,9 @@ async def _anthropic_stream(
     if system_prompt:
         kwargs["system"] = system_prompt
 
-    async with client.messages.stream(**kwargs) as stream:
-        async for text in stream.text_stream:
-            yield text
+    with reserve(model, kwargs, max_tokens) as record:
+        async with client.messages.stream(**kwargs) as stream:
+            async for text in stream.text_stream:
+                yield text
+            if settings.WRITER_LIMIT_USD is not None:
+                record(await stream.get_final_message())

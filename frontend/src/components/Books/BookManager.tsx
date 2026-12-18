@@ -69,6 +69,7 @@ function BookCard({
   onPause,
   onResume,
   onRetry,
+  onActivate,
 }: {
   book: Book;
   agents: Agent[];
@@ -77,6 +78,7 @@ function BookCard({
   onUnlinkAgent: (agentId: string, bookId: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
+  onActivate: (id: string) => void;
   onRetry: (id: string) => void;
 }) {
   const [showAgentMenu, setShowAgentMenu] = useState(false);
@@ -93,6 +95,15 @@ function BookCard({
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="font-medium text-sm text-foreground truncate">{book.title}</h3>
+            <p className="text-xs text-muted-foreground break-all">
+              {book.filename} · {new Date(book.uploaded_at).toLocaleString()}
+              {!!book.index_entries && <> · {book.index_entries} entradas de consulta</>}
+              {book.status === 'completed' && (book.active === false ? (
+                <button className="ml-2 text-amber-400 underline" onClick={() => onActivate(book.id)}>
+                  Activar esta edición
+                </button>
+              ) : ' · Edición activa')}
+            </p>
             {book.author && (
               <p className="text-xs text-muted-foreground truncate">{book.author}</p>
             )}
@@ -224,6 +235,7 @@ function BookCard({
 export function BookManager() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [indexOnly, setIndexOnly] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
   const { data: books = [], isLoading: booksLoading } = useQuery({
@@ -247,6 +259,7 @@ export function BookManager() {
     mutationFn: (file: File) => {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('index_only', String(indexOnly));
       formData.append('title', file.name.replace(/\.[^/.]+$/, ''));
       return api.uploadBook(formData);
     },
@@ -257,6 +270,12 @@ export function BookManager() {
     onError: () => {
       setIsUploading(false);
     },
+  });
+
+  const activation = useMutation({
+    mutationFn: (id: string) => api.activateEdition(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.BOOKS] }),
+    onError: (error: Error) => window.alert(error.message),
   });
 
   const deleteMutation = useMutation({
@@ -355,6 +374,11 @@ export function BookManager() {
         </div>
       </div>
 
+      <label className="mb-5 block text-sm">
+        <input type="checkbox" checked={indexOnly} onChange={e => setIndexOnly(e.target.checked)} />{' '}
+        Solo índice de tesauro EPUB · sin enviar el libro a modelos externos
+      </label>
+
       {/* Agent management */}
       <div className="mb-8 p-5 bg-card/40 border border-border rounded-xl">
         <AgentManager />
@@ -393,6 +417,11 @@ export function BookManager() {
                 onUnlinkAgent={(agentId, bookId) => linkMutation.mutate({ agentId, bookId })}
                 onPause={(id) => pauseMutation.mutate(id)}
                 onResume={(id) => resumeMutation.mutate(id)}
+                onActivate={(id) => {
+                  if (!activation.isPending && window.confirm(
+                    'Se cambiará la edición de «' + book.title + '» para toda la biblioteca compartida. Podés volver a la anterior. ¿Continuar?'
+                  )) activation.mutate(id);
+                }}
                 onRetry={(id) => retryMutation.mutate(id)}
               />
             </div>

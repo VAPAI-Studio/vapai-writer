@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lectura a ciegas · VAPAI Writer</title>
+<style>
+:root{color-scheme:light;--bg:#f5f4ef;--ink:#232b29;--faint:#58635e;--edge:#d9ded5;--accent:#116452;--leaf:#dfede6;--paper:#fffefa;--mono:ui-monospace,'Courier New',monospace}
+*{box-sizing:border-box}
+html{scroll-padding-top:83px}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.52 system-ui,sans-serif}
+h1,h2,h3,p{margin:0}h1,h2{font:normal clamp(30px,4vw,51px)/1.08 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h2{font-size:30px}h3{font-size:16px}small,.muted{color:var(--faint)}.wrap{width:min(1360px,94vw);margin:auto}
+.flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.spread{justify-content:space-between}
+header{padding:17px 0;border-bottom:1px solid var(--edge)}
+.eyebrow{font:600 12px/1.6 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+strong{font-weight:650}button,select,textarea{font:inherit;color:inherit}
+select,button,.import{padding:10px 15px;font-size:14px;font-weight:530;line-height:1.36;border:1px solid #cbd3cb;border-radius:8px;cursor:pointer;background:var(--paper);max-width:100%}
+button:hover:not(:disabled),.import:hover{border-color:var(--accent)}button:disabled{opacity:.48;cursor:default}
+button[aria-pressed=true],.primary{background:var(--accent);border-color:var(--accent);color:white}
+:focus-visible{outline:3px solid #cb7803;outline-offset:2px}
+.intro{margin:26px auto 14px}.intro p{max-width:78ch}
+progress{height:7px;accent-color:var(--accent);width:120px}
+.tools{position:sticky;top:0;background:var(--bg);padding:12px 0;z-index:1}
+.tools select{width:min(420px,39vw);text-overflow:ellipsis}
+.pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+article,.box{background:var(--paper);border:1px solid var(--edge);border-radius:12px;padding:clamp(16px,2.5vw,35px);min-width:0}
+article .eyebrow{padding-bottom:17px;border-bottom:1px solid var(--edge);margin-bottom:18px}
+pre{font:16px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0 auto;max-width:72ch}
+.common{max-width:900px;padding:20px;margin:16px auto;border-left:3px solid #a3b6a9}
+.common pre{font-size:15px;color:var(--faint);max-width:none;margin-top:7px}
+.one,.box,.foot{max-width:960px;margin:18px auto}.one article{max-width:860px;margin:auto}
+.q{padding:15px 0;border-bottom:1px solid var(--edge)}.q button{min-width:47px}
+textarea{border:1px solid #cbd3cb;border-radius:8px;padding:12px;width:100%;min-height:85px;margin:10px 0;resize:vertical;background:white}
+nav{margin-top:16px}footer{padding:20px 0 60px}#warning{color:#963c13}
+#final{background:var(--leaf);border-radius:12px}#final:not(:empty){padding:20px}#final p{margin:10px 0}
+details{margin:12px 0}summary{cursor:pointer;font-weight:600}.results{max-width:960px;margin:auto}
+table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}td,th{padding:7px;border-bottom:1px solid #b4cfc0}
+@media(max-width:800px){.wrap{width:94vw}.pages{grid-template-columns:1fr}.tools select{width:100%}.tools{gap:5px;padding:6px 0}.compact{display:none}html{scroll-padding-top:115px}button,.import,select{font-size:13px;padding:9px 10px}.flex{gap:6px}.intro{margin-top:18px}pre{font-size:15px}.q button{min-width:34px}.q .flex{margin-top:6px}td,th{padding:4px;font-size:12px}.common{padding:12px}}
+</style>
+<header><div class="wrap flex spread">
+<strong>VAPAI <span class="muted">/ Writer</span></strong>
+<div class="flex"><progress id="bar"></progress><span id="count" class="eyebrow"></span></div>
+</div></header>
+<main class="wrap">
+<div class="intro"><div class="eyebrow" id="kicker"></div><h1 id="title"></h1><p id="subtitle"></p></div>
+<div class="tools flex spread">
+<select id="jump" aria-label="Elegir par"></select>
+<div class="flex"><button id="a">Leer A</button><button id="b">Leer B</button><button id="both">Ambas</button><button id="go" class="primary">Votar ↓</button></div>
+</div>
+<div id="before"></div><div id="pages"></div><div id="after"></div>
+<section class="box" id="survey">
+<div class="eyebrow" id="state"></div><h2>Tu lectura</h2>
+<p class="muted">Empate si te sirven las dos. Ninguna si descartarías ambas. Usá «No aplica» si el pasaje no trabaja ese aspecto.</p>
+<div id="questions"></div>
+<label for="note"><h3 style="margin-top:16px">¿Qué te hizo elegir? <small>Opcional</small></h3></label>
+<textarea id="note" maxlength="3500" placeholder="Un gesto, una línea, el lugar donde hubieras cortado…"></textarea>
+<nav class="flex spread"><button id="prev">← Anterior</button><button id="next" class="primary">Siguiente →</button></nav>
+</section>
+<section id="final" class="foot"></section>
+<section id="results" class="results"></section>
+<footer class="foot"><div class="flex">
+<button id="download">Descargar mis votos</button>
+<button id="load">Retomar desde JSON</button><input type="file" id="file" accept=".json" hidden>
+</div><p class="muted" style="margin-top:12px;font-size:14px">El lector funciona sin conexión. Las decisiones se guardan en este navegador. Descargá una copia para cambiar de dispositivo o compartir tu voto.</p><p id="warning" role="status"></p></footer>
+</main>
+<script type="application/json" id="trial">__TRIAL_DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const {round,cases,key}=JSON.parse($('trial').textContent);
+const axes={descubrimiento:'¿Dónde se entiende mejor el hallazgo?',decision:'¿En cuál creés la decisión?',cierre:'¿En cuál alcanza el cierre?',filmar:'¿Cuál filmarías?'};
+const names={A:'A',B:'B',empate:'Empate',ninguna:'Ninguna',no_aplica:'No aplica'};
+const labels={descubrimiento:'Hallazgo',decision:'Decisión',cierre:'Cierre',filmar:'Filmaría'};
+const hashes=Object.fromEntries(cases.map(c=>[c.id,c.hashes]));
+const storage='vapai-blind-v1-'+round;
+let page=0, mode=matchMedia('(max-width:800px)').matches?'A':'both', locked=false, votes={}, opened=false;
+function el(tag,txt,cls){const node=document.createElement(tag);if(txt!=null)node.textContent=txt;if(cls)node.className=cls;return node}
+function button(name,fn,cls){const b=el('button',name,cls);b.onclick=fn;return b}
+function choice(v,k){return Object.hasOwn(names,v)&&!(k==='filmar'&&v==='no_aplica')}
+function complete(v){return Object.keys(axes).every(k=>choice(v?.[k],k))}
+function count(){return cases.filter(c=>complete(votes[c.id])).length}
+function state(){return {round,hashes,page,votes,locked}}
+function save(){try{localStorage.setItem(storage,JSON.stringify(state()))}catch{$('warning').textContent='No hay guardado local. Descargá el JSON antes de salir.'}}
+function restore(x){
+  if(x.round!==round||!x.votes||!cases.every(c=>JSON.stringify(x.hashes?.[c.id])===JSON.stringify(c.hashes)&&(!x.locked||complete(x.votes[c.id]))))throw Error();
+  votes=x.votes;page=Number.isInteger(x.page)&&cases[x.page]?x.page:0;locked=!!x.locked;opened=false;
+}
+try{const saved=localStorage.getItem(storage);if(saved)restore(JSON.parse(saved))}catch{$('warning').textContent='Verificá el guardado local descargando una copia.'}
+function go(n){page=n;save();render();window.scrollTo(0,0)}
+function context(id,text,label){const node=$(id);node.replaceChildren();node.className=text?'common':'';if(text)node.append(el('div',label+' · Igual en ambas','eyebrow'),el('pre',text))}
+function pages(){
+  const c=cases[page],area=$('pages');
+  area.replaceChildren();area.className=mode==='both'?'pages':'one';
+  for(const [i,l] of ['A','B'].entries()){
+    if(mode!=='both'&&mode!==l)continue;
+    const sheet=el('article');sheet.append(el('div','Versión '+l,'eyebrow'),el('pre',c.texts[i]));area.append(sheet);
+  }
+  for(const [id,v] of [['a','A'],['b','B'],['both','both']])$(id).setAttribute('aria-pressed',mode===v);
+}
+function stats(){
+  const n=count(),total=cases.length,full=n===total;
+  $('bar').max=total;$('bar').value=n;$('count').textContent=n+' / '+total+' pares';
+  $('state').textContent=locked?'Voto confirmado':complete(votes[cases[page].id])?'Par completo · editable':'Elegí en los cuatro renglones';
+  $('jump').replaceChildren();
+  for(const [i,c] of cases.entries()){
+    const op=el('option',(complete(votes[c.id])?'✓ ':'')+(i+1)+' · '+c.title+' / '+c.group);
+    op.value=i;$('jump').append(op);
+  }
+  $('jump').value=page;
+  $('prev').disabled=page===0;$('next').textContent=page<total-1?'Siguiente →':full?'Ir al cierre ↓':'Ir al primer pendiente';
+  $('next').disabled=page===total-1&&!full&&cases.findIndex(c=>!complete(votes[c.id]))===page;
+  const end=$('final');end.replaceChildren();
+  if(!locked){
+    end.append(el('strong',full?'Terminaste la lectura':'Quedan '+(total-n)+' pares por completar'),el('p','Podés corregir tus decisiones hasta confirmar la ronda. Los resultados se abren en un paso aparte.'));
+    const confirm=button('Confirmar mis votos',()=>{locked=true;save();render();end.scrollIntoView()},'primary');
+    confirm.disabled=!full;end.append(confirm);
+  }else{
+    end.append(el('strong','Votos confirmados'),el('p','Descargá tus votos para compartirlos. Podés abrir la comparación cuando quieras.'));
+    if(!opened)end.append(button('Ver resultados',()=>{opened=true;stats();results();$('results').scrollIntoView()},'primary'));
+    else end.append(button('Ir a los resultados',()=>$('results').scrollIntoView()));
+  }
+  $('load').disabled=locked;
+}
+function render(){
+  const c=cases[page],v=votes[c.id]??={};
+  $('kicker').textContent='Lectura a ciegas · '+c.group+' · '+(page+1)+' / '+cases.length;
+  $('title').textContent=c.title;
+  $('subtitle').textContent=c.genre+' · '+('antes' in c?'Compará el pasaje entre las partes fijas.':'Una escena de unos cuatro minutos.')+' El orden A y B cambia entre pares.';
+  context('before',c.antes,'Antes');context('after',c.despues,'Después');
+  pages();stats();
+  const q=$('questions');q.replaceChildren();
+  for(const [k,name] of Object.entries(axes)){
+    const row=el('div',null,'q flex spread'),group=el('div',null,'flex');group.setAttribute('role','group');group.setAttribute('aria-label',name);
+    row.append(el('strong',name),group);
+    for(const [code,text] of Object.entries(names)){
+      if(!choice(code,k))continue;
+      const b=button(text,()=>{if(locked)return;v[k]=code;for(const other of group.children)other.setAttribute('aria-pressed',other===b);save();stats()});
+      b.disabled=locked;b.setAttribute('aria-pressed',v[k]===code);group.append(b);
+    }q.append(row);
+  }
+  $('note').value=v.note||'';$('note').disabled=locked;$('note').oninput=e=>{if(!locked){v.note=e.target.value;save()}};
+  if(!opened)$('results').replaceChildren();
+}
+for(const [id,v] of [['a','A'],['b','B'],['both','both']])$(id).onclick=()=>{mode=v;pages();$('pages').scrollIntoView()};
+$('go').onclick=()=>$('survey').scrollIntoView();
+$('jump').onchange=e=>go(Number(e.target.value));$('prev').onclick=()=>go(page-1);
+$('next').onclick=()=>{if(page<cases.length-1)go(page+1);else if(count()<cases.length)go(cases.findIndex(c=>!complete(votes[c.id])));else $('final').scrollIntoView()};
+$('download').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state(),null,2)],{type:'application/json'}));
+  a.download=(locked?'Mis-votos-':'Borrador-')+'Writer-'+round.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    if(locked)return;
+    const x=JSON.parse(await e.target.files[0].text());
+    if(Object.values(votes).some(v=>Object.keys(v).length)&&!window.confirm('¿Reemplazar las respuestas actuales por las del archivo?'))return;
+    restore(x);save();render();window.scrollTo(0,0)
+  }catch{$('warning').textContent='No se pudo abrir el archivo. Verificá que pertenezca a esta ronda.'}
+  finally{e.target.value=''}
+};
+
+function results(){
+  if(!locked||!opened)return;
+  const keys=JSON.parse(atob(key)),root=$('results');root.replaceChildren();
+  const cash=n=>'US$ '+n.toFixed(3).replace('.',',');
+  const sum=keys.reduce((n,x)=>n+x.shared.usd+x.judge.usd+x.costs[0].usd+x.costs[1].usd,0);
+  root.append(el('h2','Resultados'),el('p','Un texto final por método con '+keys[0].model+'. Dos lecturas independientes con '+keys[0].reader+', invirtiendo el orden. Las letras ya están corregidas para coincidir con tu pantalla. Costo estimado de la ronda '+cash(sum)+'.'));
+  const method=(i,k)=>k==='A'||k==='B'?keys[i].methods[k==='A'?0:1]:names[k];
+  for(const group of new Set(cases.map(c=>c.group))){
+    const section=el('section',null,'box'),ids=cases.flatMap((c,i)=>c.group===group?[i]:[]);
+    section.append(el('h2',group));
+    for(const useAI of [false,true]){
+      const counts={};
+      for(const i of ids){
+        const k=keys[i];
+        const name=useAI&&k.changed.includes('filmar')?'Inestable':method(i,useAI?k.votes[0].filmar:votes[cases[i].id].filmar);
+        counts[name]=(counts[name]||0)+1;
+      }
+      section.append(el('p',(useAI?'Filmaría el lector automático · ':'Filmarías vos · ')+Object.entries(counts).map(([k,n])=>n+' '+k).join(' / ')));
+    }
+    for(const i of ids){
+      const c=cases[i],s=keys[i],v=votes[c.id];
+      const d=el('details');d.append(el('summary',c.title+' · '+method(i,v.filmar)));
+      const [ma,mb]=s.methods;
+      d.append(el('p','A · '+ma+'   /   B · '+mb),el('p',s.changed.length?'Cambió al invertir el orden en '+s.changed.map(k=>labels[k]).join(', ')+'.':'Las dos lecturas coinciden.'));
+      const table=el('table'),tr=el('tr');
+      for(const txt of ['Criterio','Vos','IA · AB','IA · BA'])tr.append(el('th',txt));
+      table.append(tr);
+      for(const axis of Object.keys(axes)){
+        const row=el('tr');row.append(el('th',labels[axis]));
+        for(const read of [v,...s.votes])row.append(el('td',method(i,read[axis])));
+        table.append(row);
+      }
+      d.append(table);
+      if(v.note)d.append(el('p','Tu nota · '+v.note));
+      for(const read of s.votes)d.append(el('p',read.orden+' · '+read.motivo));
+      if(s.card)d.append(el('p','Ficha enviada · '+s.card.source+' / '+s.card.name),el('p',s.card.operation));
+      d.append(el('p','A · '+cash(s.costs[0].usd)+' / B · '+cash(s.costs[1].usd)+' / Lectura · '+cash(s.judge.usd)+(s.shared.calls?' / Ensayo compartido · '+cash(s.shared.usd):'')+' / Ediciones humanas previas · '+s.human_edits,'muted'));
+      d.append(button('Releer este par',()=>go(i)));section.append(d);
+    }
+    root.append(section);
+  }
+}
+render();
+</script>
+</html>

@@ -20,7 +20,7 @@ import pytest
 
 from app.main import app
 from app.middleware import RateLimitMiddleware
-from app.models.database import Project, Show, ScreenplayContent
+from app.models.database import Project, Show
 
 
 @pytest.fixture(autouse=True)
@@ -65,8 +65,9 @@ def _project(db, show=None, **ov):
 
 
 def _screenplay(db, project_id, text="INT. ROOM - DAY\nAna enters."):
-    db.add(ScreenplayContent(id=str(uuid.uuid4()), project_id=str(project_id),
-                             content=text, formatted_content={"episode_index": 0}, version=1))
+    from app.services.screenplays import save
+    pd = save(db, project_id, [{"content":text}])
+    pd.content = {**pd.content, "approved_revision":pd.content["revision"]}
     db.commit()
 
 
