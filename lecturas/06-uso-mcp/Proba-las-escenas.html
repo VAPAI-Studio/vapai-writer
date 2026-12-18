@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Taller de escenas · VAPAI Writer</title>
+<style>
+:root{color-scheme:light;--bg:#f5f4ef;--ink:#232b29;--faint:#58635e;--edge:#d9ded5;--accent:#116452;--leaf:#dfede6;--paper:#fffefa;--mono:ui-monospace,'Courier New',monospace}
+*{box-sizing:border-box}
+html{scroll-padding-top:83px}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.52 system-ui,sans-serif}
+h1,h2,h3,p{margin:0}h1,h2{font:normal clamp(30px,4vw,51px)/1.08 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h2{font-size:30px}h3{font-size:16px}small,.muted{color:var(--faint)}.wrap{width:min(1360px,94vw);margin:auto}
+.flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.spread{justify-content:space-between}
+header{padding:17px 0;border-bottom:1px solid var(--edge)}
+.eyebrow{font:600 12px/1.6 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+strong{font-weight:650}button,select,textarea{font:inherit;color:inherit}
+select,button,.import{padding:10px 15px;font-size:14px;font-weight:530;line-height:1.36;border:1px solid #cbd3cb;border-radius:8px;cursor:pointer;background:var(--paper);max-width:100%}
+button:hover:not(:disabled),.import:hover{border-color:var(--accent)}button:disabled{opacity:.48;cursor:default}
+button[aria-pressed=true],.primary{background:var(--accent);border-color:var(--accent);color:white}
+:focus-visible{outline:3px solid #cb7803;outline-offset:2px}
+.intro{margin:26px auto 14px}.intro p{max-width:78ch}
+progress{height:7px;accent-color:var(--accent);width:120px}
+.tools{position:sticky;top:0;background:var(--bg);padding:12px 0;z-index:1}
+.tools select{width:min(420px,39vw);text-overflow:ellipsis}
+.pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+article,.box{background:var(--paper);border:1px solid var(--edge);border-radius:12px;padding:clamp(16px,2.5vw,35px);min-width:0}
+article .eyebrow{padding-bottom:17px;border-bottom:1px solid var(--edge);margin-bottom:18px}
+pre{font:16px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0 auto;max-width:72ch}
+.common{max-width:900px;padding:20px;margin:16px auto;border-left:3px solid #a3b6a9}
+.common pre{font-size:15px;color:var(--faint);max-width:none;margin-top:7px}
+.one,.box,.foot{max-width:960px;margin:18px auto}.one article{max-width:860px;margin:auto}
+.q{padding:15px 0;border-bottom:1px solid var(--edge)}.q button{min-width:47px}
+textarea{border:1px solid #cbd3cb;border-radius:8px;padding:12px;width:100%;min-height:85px;margin:10px 0;resize:vertical;background:white}
+nav{margin-top:16px}footer{padding:20px 0 60px}#warning{color:#963c13}
+#final{background:var(--leaf);border-radius:12px}#final:not(:empty){padding:20px}#final p{margin:10px 0}
+details{margin:12px 0}summary{cursor:pointer;font-weight:600}.results{max-width:960px;margin:auto}
+details pre{padding:12px 0 18px;font-size:15px}table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}td,th{padding:7px;border-bottom:1px solid #b4cfc0}
+@media(max-width:800px){.wrap{width:94vw}.pages{grid-template-columns:1fr}.tools select{width:100%}.tools{gap:5px;padding:6px 0}.compact{display:none}html{scroll-padding-top:115px}button,.import,select{font-size:13px;padding:9px 10px}.flex{gap:6px}.intro{margin-top:18px}pre{font-size:15px}.q button{min-width:34px}.q .flex{margin-top:6px}td,th{padding:3px;font-size:11px;overflow-wrap:anywhere}table{table-layout:fixed}th:first-child{width:24%}.common{padding:12px}}
+</style>
+<header><div class="wrap flex spread">
+<strong>VAPAI <span class="muted">/ Writer</span></strong>
+<div class="flex"><progress id="bar"></progress><span id="count" class="eyebrow"></span></div>
+</div></header>
+<main class="wrap">
+<div class="intro"><div class="eyebrow" id="kicker"></div><h1 id="title"></h1><p id="subtitle"></p></div>
+<div class="tools flex spread">
+<select id="jump" aria-label="Elegir par"></select>
+<div class="flex"><button id="a">Leer A</button><button id="b">Leer B</button><button id="both">Ambas</button><button id="go" class="primary">Votar ↓</button></div>
+</div>
+<div id="before"></div><div id="pages"></div><div id="after"></div>
+<section class="box" id="survey">
+<div class="eyebrow" id="state"></div><h2>Tu lectura</h2>
+<p class="muted">Empate si te sirven las dos. Ninguna si descartarías ambas. Usá «No aplica» si el pasaje no trabaja ese aspecto.</p>
+<div id="questions"></div>
+<label for="note"><h3 style="margin-top:16px">¿Qué te hizo elegir? <small>Opcional</small></h3></label>
+<textarea id="note" maxlength="3500" placeholder="Un gesto, una línea, el lugar donde hubieras cortado…"></textarea>
+<nav class="flex spread"><button id="prev">← Anterior</button><button id="next" class="primary">Siguiente →</button></nav>
+</section>
+<section id="final" class="foot"></section>
+<section id="results" class="results"></section>
+<footer class="foot"><div class="flex">
+<button id="download">Descargar mis votos</button>
+<button id="load">Retomar desde JSON</button><input type="file" id="file" accept=".json" hidden>
+</div><p class="muted" style="margin-top:12px;font-size:14px">El lector funciona sin conexión. Las decisiones se guardan en este navegador. Descargá una copia para cambiar de dispositivo o compartir tu voto.</p><p id="warning" role="status"></p></footer>
+</main>
+<script type="application/json" id="trial">{"round": "869b878bf455d9eaf353bec5fb47acb2ca0e4a45b7126adde0edcb323430d16d", "cases": [{"id": "uso1", "title": "No prendas la luz", "genre": "Terror íntimo con humor seco", "group": "Momentos de guion", "antes": "Vera ajusta la ficha de la lámpara. La cama está separada un palmo de la pared.\n\nUna mano peluda asoma por debajo. En la pared, su sombra llega hasta la ventana cerrada.\n\nMANO\nApagá.\n\nVERA\nMirá quién me lo viene a pedir.", "despues": "Vera apoya el pulgar en la perilla.\n\nVERA\nEl del placard también. Quiero saber dónde está.", "texts": ["En la pared, los dedos de la sombra se doblan contra el marco de la ventana. Debajo de la cama, la mano peluda se retuerce igual. Tira para esconderse. No puede: algo retiene la sombra contra el vidrio.\n\nVera golpea con los nudillos la ventana cerrada. Del otro lado no hay nada. En la pared, los dedos de la sombra se aprietan más.\n\nMANO\nApagá. Por favor.", "En la pared, los dedos de la sombra se doblan hacia atrás, contra el marco de la ventana. Debajo de la cama, la mano peluda se dobla igual. Cruje.\n\nMANO\n¡Apagá!\n\nVera corre la lámpara un palmo, lejos de la ventana. La sombra se encoge y se despega del vidrio. La mano se afloja.\n\nVera devuelve la lámpara a su lugar. La sombra trepa otra vez hasta el vidrio. Los dedos vuelven a doblarse.\n\nMANO\nYa sabés."], "task": "La electricista tiene que comprobar que el peligro viene desde AFUERA y viaja por la sombra. La ventana queda cerrada. La lámpara sigue encendida. Sin explicar la regla ni mostrar a la criatura exterior. Usá solo lo que ya hay en la escena. Máximo 85 palabras.", "hashes": ["acfefb77bd4105b994c276eacee9decbb64cc9f3bfd3aaea9dd116210e7b2add", "3f6f6f0ab22b11bcead11d2a8fae14dc768ecec8ce97af8be14e7e4f1cd93237"]}, {"id": "uso2", "title": "Lo tuyo, lo mío", "genre": "Comedia negra matrimonial", "group": "Momentos de guion", "antes": "Marta se arrodilla junto al muerto. Un guante de goma amarilla le llega hasta el codo. El otro está dado vuelta sobre la mesa.\n\nSu marido, Luis, le sirve café en la única taza limpia.\n\nLUIS\nA mí me cobrabas el doble los domingos.\n\nMARTA\nLos domingos me dejabas los chicos.\n\nLUIS\nBueno, ahora hacemos una sola caja. Esta va de la casa.", "despues": "Marta cuenta los billetes con la mano desnuda.\n\nMARTA\nFalta el café.", "texts": ["Marta mete la mano enguantada en el saco del muerto. Saca un llavero con una sola llave. La envuelve cinta adhesiva escrita a mano: CASA. Es la letra de Luis.\n\nElla se para y empieza a sacarse el guante.\n\nLUIS\n¿Qué hacés?\n\nMARTA\nCobro antes. Si no, lo levantás vos.\n\nLuis mira al muerto y después el guante a medio salir.\n\nAbre el cajón de los cubiertos, saca billetes y se los pone en la mano desnuda.", "Marta le levanta la muñeca al muerto. Tiene un reloj dorado, con la malla gastada en el mismo agujero que el de Luis. Luis se tapa la muñeca vacía.\n\nMarta se saca el guante y lo deja junto al otro.\n\nMARTA\nCobro antes.\n\nLuis agarra un guante y lo estira. No le entra en la mano.\n\nLUIS\nEs una taza nada más, servida.\n\nMarta no se mueve.\n\nLuis saca billetes del bolsillo y los apoya en la mesa, entre los dos guantes."], "task": "Ella acaba de descubrir el secreto de su marido. Necesito que pagar ahora le convenga más que esperar. La única persona que puede limpiar la escena es Marta. Luis entrega billetes, aunque todavía no se asocian. Sin policía, amenazas externas ni celular. El diálogo final está fijado. No repitas el chiste. Máximo 85 palabras.", "hashes": ["ce2ea1cfeafb3b073fad7d1914180c6f7eb87692840945ed14865ca764fdb32a", "94665e7d50362f17fcc326fa8f280959868d2f7df2f8adf23b87b50003fa33a8"]}, {"id": "uso3", "title": "No te da vergüenza", "genre": "Drama fantástico íntimo", "group": "Momentos de guion", "antes": "El frasco tiene una etiqueta de papel. «Vergüenza. Violonchelo de mi hija. 11 años».\n\nInés lo pone junto al lector de tarjetas. Su padre, Rolo, alisa con la uña una esquina de la etiqueta.\n\nROLO\nYo te compré el estuche también.", "despues": "Inés guarda la tarjeta en el bolsillo. El frasco se queda arriba del mostrador.", "texts": ["INÉS\nNo vine por el estuche. ¿Te dolió o no?\n\nROLO\nMe dolió hasta el último peso. Te pago uno nuevo, de los alemanes, el que quieras.\n\nINÉS\nNo. Mis alumnos ensayan los martes a las siete. Vas a sostener el atril de la más chica todo el año.\n\nROLO\nLos martes cierro tarde.", "INÉS\n¿Te acordás de algo más que del estuche?\n\nROLO\nSábado 14, salón parroquial. Te trabaste en el compás doce, el de la cuerda al aire. Yo me fui al patio antes de los aplausos. Por eso lo vendí: no me dejaba dormir.\n\nINÉS\nEntonces lo sabías todo. El sábado toca una alumna mía, once años. Primera fila, y te quedás hasta los aplausos."], "task": "Solo diálogo en rioplatense. Inés da clases de violonchelo, Rolo recuerda todo y vendió su vergüenza. Que ella pase de querer comprobar que le dolió a pedir una reparación concreta. Sin usar las palabras vergüenza, culpa, devolver ni reparar. Cuatro parlamentos como máximo. Dejame reconocerlos sin los nombres. Máximo 85 palabras.", "hashes": ["43b723edbce055963d3eaf99a1cf6f81d6716e17cc6222a0f08269ee0b5eb78e", "26f3872cef1cb9cd2fca287218d71cc4669e082129998962ecc5328e7cea0337"]}, {"id": "uso4", "title": "No aprietes", "genre": "Comedia física de ciencia ficción", "group": "Momentos de guion", "antes": "Rita, geóloga, y Ux, cartógrafo, posan para la foto del primer contacto. Están unidos por la mano derecha. Una púa de Ux atraviesa el puño de la camisa de Rita. No le toca la piel.\n\nEn la izquierda, cada uno sostiene una tijera ceremonial. Entre los dos, la cinta inaugural intacta.", "despues": "RITA\nMe estoy cagando de miedo.\n\nA Ux se le escapa una risita.", "texts": ["Ux retrae la púa con cuidado. A mitad de camino se traba en un hilo y le levanta a Rita el brazo derecho, unido al suyo, hasta la altura del pecho.\n\nPara que parezca un saludo, Ux le sostiene el antebrazo con la izquierda. La tijera queda cerrada contra la manga.\n\nRita tensa el brazo para bajarlo. La tela cruje.\n\nRita se queda quieta.", "Rita gira la muñeca despacio, buscando desenganchar el puño. La púa se hunde más en la tela y el puño se tensa: las manos derechas quedan trabadas palma contra palma.\n\nPara tapar el tirón, Rita apoya la mano izquierda, con la tijera, sobre los nudillos de Ux.\n\nLa tijera tiembla contra el dorso de Ux.\n\nUx baja la vista a la tijera. Después la mira a ella."], "task": "Un solo intento bienintencionado por disimular el miedo debe empeorar la postura. Las manos derechas siguen unidas, la cinta no se corta, nadie se lastima. Sin diálogo, sin objetos nuevos, sin ayudantes. Que un par de actores puedan ejecutar la acción tal como está escrita y se entienda dónde quedan ambas manos izquierdas. Máximo 85 palabras.", "hashes": ["9a622a38576b19c2bebcb389d2262d1e39c96a00a904a8b46d278703c92c9a62", "f0a89b636e3e3d4405487b7853a1399548467561c6c9bcf56c1f535f3273cc04"]}, {"id": "uso5", "title": "La brasa de la casa", "genre": "Horror folk doméstico", "group": "Momentos de guion", "antes": "Elena, con el bolso al hombro, vacía el brasero sobre la pileta. Su hermano Tomás intenta rescatar una brasa con la cucharita del café. Se le desarma.\n\nTOMÁS\n¿Y mañana con qué abro el restaurante?\n\nElena abre la puerta. Entra el repartidor de pan. Hace cuarenta años que entra sin golpear.", "despues": "", "texts": ["Tomás gira la perilla de la hornalla. Chispea. No enciende.\n\nEl REPARTIDOR le alcanza un encendedor. La rueda raspa una, dos veces. Nada.\n\nElena sale.\n\nTomás abre la bolsa del pan. Hunde el pulgar: la masa cede, blanda, cruda.\n\nEl repartidor no lo mira. Se guarda el encendedor.", "Tomás gira la perilla de la hornalla. Chispea. No enciende.\n\nEl REPARTIDOR le alcanza un encendedor. La rueda raspa. Nada.\n\nElena sale. Deja la puerta abierta.\n\nEl repartidor alza el canasto para seguir el recorrido. Lo vuelve a apoyar.\n\nSe sienta junto a Tomás, de cara a la puerta."], "task": "Cierre del corto. Elena sale. Hacé sospechar que se apagaron los fuegos también fuera de esta cocina, a través del repartidor. No lo pruebes del todo. Sin diálogo, ni montaje, ni radio, ni teléfono, ni nueva localización. Cortá en la primera imagen que alcance. Máximo 55 palabras.", "hashes": ["abd68b5a182860506379307803b25de56b8b0c6d44a968453410bf2e6fef6e5f", "0f5338a8bb3d895359b0514f4e20bb295c21f649148180367f8ab170f319ade2"]}], "key": "W3sidm90ZXMiOiBbeyJvcmRlbiI6ICJBQiIsICJtb3Rpdm8iOiAiQWwgY29ycmVyIGxhIGxcdTAwZTFtcGFyYSwgbGEgc29tYnJhIHNlIGRlc3BlZ2EgZGVsIHZpZHJpbyB5IGxhIG1hbm8gc2UgYWZsb2phOyBhbCBkZXZvbHZlcmxhLCBsb3MgZGVkb3MgdnVlbHZlbiBhIGRvYmxhcnNlLCBhc1x1MDBlZCBxdWUgVmVyYSBkZXNjdWJyZSBsYSBwYWxhbmNhIGNvbiB1bmEgcHJ1ZWJhIHZpc2libGUgeSBlbGlnZSB1c2FybGEgYW50ZXMgZGUgbGEgcGVyaWxsYS4gRW4gbGEgb3RyYSB2ZXJzaVx1MDBmM24gZWwgZ29scGUgZW4gbGEgdmVudGFuYSBubyByZXZlbGEgbmFkYSB5IGVsIHJ1ZWdvIGZpbmFsIG5vIGNvbnZpZXJ0ZSBlbCBoYWxsYXpnbyBlbiB1bmEgZGVjaXNpXHUwMGYzbiBjbGFyYSBkZSBWZXJhLiIsICJkZXNjdWJyaW1pZW50byI6ICJCIiwgImRlY2lzaW9uIjogIkIiLCAiY2llcnJlIjogIkIiLCAiZmlsbWFyIjogIkIifSwgeyJvcmRlbiI6ICJCQSIsICJtb3Rpdm8iOiAiQWwgY29ycmVyIGxhIGxcdTAwZTFtcGFyYSBsZWpvcyBkZSBsYSB2ZW50YW5hLCBsYSBzb21icmEgc2UgZGVzcGVnYSB5IGxhIG1hbm8gc2UgYWZsb2phOyBhbCBkZXZvbHZlcmxhLCBsb3MgZGVkb3MgdnVlbHZlbiBhIGRvYmxhcnNlLiBFc2EgcHJ1ZWJhIG11ZXN0cmEgZWwgbWVjYW5pc21vIHkgbGEgZWxlY2NpXHUwMGYzbiBkZWxpYmVyYWRhIGRlIFZlcmEgZGUgdXNhcmxvIGNvbW8gcHJlc2lcdTAwZjNuIGFudGVzIGRlIHByZWd1bnRhciBwb3IgZWwgZGVsIHBsYWNhcmQuIEVuIGNhbWJpbywgZ29scGVhciBsYSB2ZW50YW5hIHNpbiBxdWUgaGF5YSBuYWRhIGRlbCBvdHJvIGxhZG8gYXByaWV0YSBsYSBzb21icmEgc2luIGFjbGFyYXIgbGEgY2F1c2EgbmkgZWwgcHJvcFx1MDBmM3NpdG8gZGUgVmVyYSwgeSBlbCBydWVnbyBmaW5hbCBxdWVkYSBtXHUwMGUxcyBkXHUwMGU5YmlsIGNvbW8gcGFsYW5jYS4iLCAiZGVzY3VicmltaWVudG8iOiAiQiIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJCIiwgImZpbG1hciI6ICJCIn1dLCAiY2hhbmdlZCI6IFtdLCAiY2FyZCI6IHsicmVmIjogIjZlNjY2OGMwLTA4NzYtNDlkZi05ZTNkLWRhNmE5YjM0ZjA5ZiIsICJuYW1lIjogIlN1cnByaXNlIGFzIE5hcnJhdGl2ZSBUb29sIiwgInNvdXJjZSI6ICJXcml0aW5nIFNob3J0IEZpbG1zIChMaW5kYSBKLiBDb3dnaWxsKSIsICJsb2NhdGlvbiI6ICJQYWdlcyAxNDMtMTYyIiwgInN5bXB0b20iOiAiVW4gaGFsbGF6Z28gc2UgZGEgcG9yIHN1cHVlc3RvIiwgIm9wZXJhdGlvbiI6ICJEZWpcdTAwZTEgcXVlIGVsIHBlcnNvbmFqZSBwb25nYSBhIHBydWViYSB1bmEgaGlwXHUwMGYzdGVzaXMgY29uIGxvIHF1ZSB0aWVuZSBhIG1hbm8uIiwgInRlc3QiOiAiXHUwMGJmUXVcdTAwZTkgdmlvIGVsIHBcdTAwZmFibGljbyBhbnRlcyB5IHF1XHUwMGU5IGFjYWJhIGRlIGNhbWJpYXIgZGUgc2VudGlkbz8iLCAibGltaXQiOiAiTm8gY29udmllcnRhcyB1bmEgZHVkYSBkZWxpYmVyYWRhIGVuIHVuYSBkZW1vc3RyYWNpXHUwMGYzbi4ifSwgIm1ldGhvZHMiOiBbIk9wY2lcdTAwZjNuIDIiLCAiT3BjaVx1MDBmM24gMSJdLCAidGhpcmQiOiAiRW4gbGEgcGFyZWQsIGxvcyBkZWRvcyBkZSBsYSBzb21icmEgc2UgZG9ibGFuIGNvbnRyYSBlbCBtYXJjbyBkZSBsYSB2ZW50YW5hLiBEZWJham8gZGUgbGEgY2FtYSwgbGEgbWFubyBwZWx1ZGEgc2UgcmV0dWVyY2UuXG5cblZlcmEgbWlyYSBlbCB2aWRyaW8gY2VycmFkby4gUG9uZSBzdSBwcm9waWEgbWFubyBmcmVudGUgYSBsYSBsXHUwMGUxbXBhcmEuIFN1IHNvbWJyYSBzZSBlc3RpcmEgaGFzdGEgbGEgdmVudGFuYS5cblxuQWxnbyBsYSBhZ2FycmEuIEVsIFx1MDBlZG5kaWNlIGRlIFZlcmEgc2UgZG9ibGEgaGFjaWEgYXRyXHUwMGUxcy4gU2FjYSBsYSBtYW5vIGRlIGxhIGx1eiB5IHNlIGxhIHNvc3RpZW5lLiBFbCBcdTAwZWRuZGljZSBxdWVkYSB0b3JjaWRvLlxuXG5NQU5PXG5cdTAwYmZBaG9yYSBlbnRlbmRcdTAwZTlzPyIsICJvcmlnaW5hbCI6ICJVbmEgY29zYSBsZSBhZ2FycmEgbGEgc29tYnJhIGEgbGEgbWFubyB5IGxlIGRvYmxhIGxvcyBkZWRvcy4gVmVyYSBzZSBkYSBjdWVudGEgZGUgcXVlIHZpZW5lIGRlIGFmdWVyYS4iLCAibWluZSI6IHsiZGVzY3VicmltaWVudG8iOiAiQiIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJub19hcGxpY2EiLCAiZmlsbWFyIjogIkIiLCAibm90ZSI6ICJQcnVlYmEgbG9jYWwgZGUgQ29kZXguIEVuIEIgVmVyYSBtdWV2ZSBsYSBsXHUwMGUxbXBhcmEsIHZlIHF1ZSBsYSBtYW5vIHNlIGFmbG9qYSB5IGxvIGRlc2hhY2UuIEEgYXBlbmFzIGhhY2UgY29pbmNpZGlyIGxvcyBnb2xwZXMgY29uIGVsIGRvbG9yLiBTYWNhclx1MDBlZGEgXHUwMGFiWWEgc2FiXHUwMGU5c1x1MDBiYiB5IGNvbXByb2Jhclx1MDBlZGEgZW4gcm9kYWplIGxhIGRpcmVjY2lcdTAwZjNuIGRlIGxhIHNvbWJyYS4gRWwgb3JpZ2VuIGV4dGVyaW9yIHRvZGF2XHUwMGVkYSBlcyB1bmEgc29zcGVjaGEuIn0sICJjb3N0cyI6IFt7fSwge31dfSwgeyJ2b3RlcyI6IFt7Im9yZGVuIjogIkFCIiwgIm1vdGl2byI6ICJFbiB1bmEgdmVyc2lcdTAwZjNuLCBsYSBsbGF2ZSByb3R1bGFkYSBDQVNBIGNvbiBsYSBsZXRyYSBkZSBMdWlzIHBydWViYSBlbCB2XHUwMGVkbmN1bG87IGVuIGxhIG90cmEsIGVsIHJlbG9qIGdhc3RhZG8gZW4gZWwgbWlzbW8gYWd1amVybyB5IGVsIGdlc3RvIGRlIEx1aXMgdGFwXHUwMGUxbmRvc2UgbGEgbXVcdTAwZjFlY2EgdmFjXHUwMGVkYSB0YW1iaVx1MDBlOW4gbG8gcHJ1ZWJhbi4gTGEgdmVyc2lcdTAwZjNuIGRlbCBndWFudGUgcXVlIG5vIGxlIGVudHJhIGEgTHVpcywgZWwgc2lsZW5jaW8gaW5tXHUwMGYzdmlsIGRlIE1hcnRhIHkgbGEgZnJhc2UgZGUgbGEgdGF6YSBzZXJ2aWRhIHNvc3RpZW5lIG1lam9yIGxhIGRlY2lzaVx1MDBmM24geSBwcmVwYXJhIGVsIHJlbWF0ZSBkZSBcIkZhbHRhIGVsIGNhZlx1MDBlOVwiLCBtaWVudHJhcyBxdWUgbGEgb3RyYSBleHBsaWNhIGxhIGFtZW5hemEgZW4gdm96IGFsdGEuIiwgImRlc2N1YnJpbWllbnRvIjogImVtcGF0ZSIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJCIiwgImZpbG1hciI6ICJCIn0sIHsib3JkZW4iOiAiQkEiLCAibW90aXZvIjogIkVsIHJlbG9qIGRvcmFkbyBjb24gbGEgbWFsbGEgZ2FzdGFkYSBlbiBlbCBtaXNtbyBhZ3VqZXJvLCBzdW1hZG8gYSBMdWlzIHRhcFx1MDBlMW5kb3NlIGxhIG11XHUwMGYxZWNhIHZhY1x1MDBlZGEsIGRlamEgaW5mZXJpciBlbCB2XHUwMGVkbmN1bG8gc29sbyBjb24gaW1cdTAwZTFnZW5lczsgbGEgbGxhdmUgY29uIGxhIGNpbnRhIHF1ZSBkaWNlIENBU0EsIGVuIGNhbWJpbywgZGVwZW5kZSBkZSBxdWUgZWwgdGV4dG8gYWZpcm1lIHF1ZSBlcyBsYSBsZXRyYSBkZSBMdWlzLiBBZGVtXHUwMGUxcywgTHVpcyBlc3RpcmFuZG8gdW4gZ3VhbnRlIHF1ZSBubyBsZSBlbnRyYSBtdWVzdHJhIHF1ZSBubyBwdWVkZSBoYWNlciBlbCB0cmFiYWpvLCBzaW4gbmVjZXNpZGFkIGRlIHF1ZSBNYXJ0YSBkaWdhIFx1MDBhYnNpIG5vLCBsbyBsZXZhbnRcdTAwZTFzIHZvc1x1MDBiYiwgeSBsb3MgYmlsbGV0ZXMgZW50cmUgbG9zIGRvcyBndWFudGVzIGNpZXJyYW4gbGEgZXNjZW5hIGVuIHNpbGVuY2lvLiIsICJkZXNjdWJyaW1pZW50byI6ICJCIiwgImRlY2lzaW9uIjogIkIiLCAiY2llcnJlIjogIkIiLCAiZmlsbWFyIjogIkIifV0sICJjaGFuZ2VkIjogWyJkZXNjdWJyaW1pZW50byJdLCAiY2FyZCI6IHsicmVmIjogIjJjNGYyMjFmMGRjNDdhZGE0NTZjNmMyOTJjMjYyMGRmYzEyMzdmNGEyYzhkZTM0Y2I5Y2IzZWNhOWNkZmQwOTUiLCAibmFtZSI6ICJESVNDT1ZFUklORyBBIFNQT1VTRVx1MjAxOVMgU0VDUkVUIiwgInNvdXJjZSI6ICJDb25mbGljdCBUaGVzYXVydXMgVm9sdW1lIDEiLCAibG9jYXRpb24iOiAiT0VCUFMvVGV4dC9jaGFwdGVyMDAzMy5odG1sIiwgInN5bXB0b20iOiAiZGVjaXNpb24iLCAib3BlcmF0aW9uIjogIkJ1c2NcdTAwZTEgZG9zIGRlY2lzaW9uZXMgcG9zaWJsZXMgY29uIGNvc3RvcyBkaXN0aW50b3MuIFx1MDBiZkN1XHUwMGUxbCBkZWphIHVuYSBjb25zZWN1ZW5jaWEgdmlzaWJsZT8iLCAidGVzdCI6ICJcdTAwYmZRdVx1MDBlOSBwaWVyZGUgY2FkYSBwYXJ0ZSBzaSByZWNoYXphIGVsIHRyYXRvPyIsICJsaW1pdCI6ICJSZXNwZXRcdTAwZTEgbGFzIGRlY2lzaW9uZXMgaXJyYWNpb25hbGVzIHlhIHByZXBhcmFkYXMuIn0sICJtZXRob2RzIjogWyJPcGNpXHUwMGYzbiAxIiwgIk9wY2lcdTAwZjNuIDIiXSwgInRoaXJkIjogIkVuIGVsIHB1XHUwMGYxbyBjZXJyYWRvIGRlbCBtdWVydG8sIE1hcnRhIGVuY3VlbnRyYSB0ZXJyb25lcyBkZSBhelx1MDBmYWNhci4gTWlyYSBlbCBhenVjYXJlcm8gZGUgbGEgYWxhY2VuYS4gTHVpcyB0YW1iaVx1MDBlOW4gbG8gbWlyYS5cblxuTUFSVEFcblBvciBhZGVsYW50YWRvLlxuXG5MVUlTXG5EZXNwdVx1MDBlOXMgYXJyZWdsYW1vcy5cblxuTUFSVEFcbkRlc3B1XHUwMGU5cyB5YSBubyB0aWVuZSBhcnJlZ2xvLlxuXG5MdWlzIGJhamEgZWwgYXp1Y2FyZXJvIHkgdnVlbGNhIGVsIGF6XHUwMGZhY2FyIHNvYnJlIGxhIG1lc2FkYS4gRGViYWpvIGFwYXJlY2UgdW4gcm9sbG8gZ3J1ZXNvIGRlIGJpbGxldGVzLiBTZXBhcmEgYWxndW5vcy4gRWwgcmVzdG8gcXVlZGEgYSBsYSB2aXN0YS5cblxuTGUgYWxjYW56YSBsb3MgYmlsbGV0ZXMuIiwgIm9yaWdpbmFsIjogIkVsbGEgbGUgY29icmEgcG9yIGFkZWxhbnRhZG8uIEx1aXMgY2VkZSB5IGxlIGRhIGxhIHBsYXRhLiIsICJtaW5lIjogeyJkZXNjdWJyaW1pZW50byI6ICJBIiwgImRlY2lzaW9uIjogIkEiLCAiY2llcnJlIjogIm5vX2FwbGljYSIsICJmaWxtYXIiOiAiQSIsICJub3RlIjogIlBydWViYSBsb2NhbCBkZSBDb2RleC4gRW4gQSBlbnRpZW5kbyBxdVx1MDBlOSB0YXJlYSBwYXNhIGEgTHVpcyBzaSBcdTAwZTlsIG5vIHBhZ2EgeSBjdVx1MDBlMW5kbyB0aWVuZSBxdWUgZWxlZ2lyLiBTb2JyYSBsYSBsbGF2ZSwgcXVlIGFicmUgb3RybyBtaXN0ZXJpby4gRW4gQiBlbCBnZXN0byBkZWwgZ3VhbnRlIHN1Z2llcmUgbVx1MDBlMXMsIHBlcm8gbGEgZXhwbGljYWNpXHUwMGYzbiBkZWwgcmVsb2ogeSBsYSBmcmFzZSBkZSBsYSB0YXphIGRpc3RyYWVuLiJ9LCAiY29zdHMiOiBbe30sIHt9XX0sIHsidm90ZXMiOiBbeyJvcmRlbiI6ICJBQiIsICJtb3Rpdm8iOiAiRW4gdW5hIHZlcnNpXHUwMGYzbiBlbCBwYWRyZSBvZnJlY2UgcGFnYXIgdW4gY2hlbG8gYWxlbVx1MDBlMW4geSBsYSBoaWphIGxlIGltcG9uZSBzb3N0ZW5lciB1biBhdHJpbCBsb3MgbWFydGVzLCBwZXJvIHN1IHJlc3B1ZXN0YSBldmFzaXZhIHNvYnJlIGVsIGhvcmFyaW8gZGVqYSBsYSBkZWNpc2lcdTAwZjNuIGZsb2phIHkgc2luIGRlc2N1YnJpbWllbnRvIGNvbmNyZXRvLiBFbiBsYSBvdHJhIGVsIHBhZHJlIHJlY2l0YSBlbCBjb21wXHUwMGUxcyBkb2NlIHkgc3Ugc2FsaWRhIGFsIHBhdGlvIGFudGVzIGRlIGxvcyBhcGxhdXNvcywgcHJ1ZWJhIGRlIHF1ZSBsbyBzYWJcdTAwZWRhIHRvZG8sIHkgbGEgb3JkZW4gZGUgcXVlZGFyc2UgZW4gcHJpbWVyYSBmaWxhIGhhc3RhIGxvcyBhcGxhdXNvcyBjaWVycmEgY29uIHVuIGVzcGVqbyBmaWxtYWJsZSBxdWUgZW1wYWxtYSBjb24gZ3VhcmRhciBsYSB0YXJqZXRhLiIsICJkZXNjdWJyaW1pZW50byI6ICJCIiwgImRlY2lzaW9uIjogIkIiLCAiY2llcnJlIjogIkIiLCAiZmlsbWFyIjogIkIifSwgeyJvcmRlbiI6ICJCQSIsICJtb3Rpdm8iOiAiQ3VhbmRvIGVsIHBhZHJlIHJlY3VlcmRhIGVsIHNcdTAwZTFiYWRvIDE0LCBlbCBjb21wXHUwMGUxcyBkb2NlIHkgcXVlIHNhbGlcdTAwZjMgYWwgcGF0aW8gYW50ZXMgZGUgbG9zIGFwbGF1c29zLCByZXZlbGEgY29uIHBydWViYXMgY29uY3JldGFzIHBvciBxdVx1MDBlOSB2ZW5kaVx1MDBmMyBsYSB2ZXJnXHUwMGZjZW56YSwgeSBsYSBoaWphIGxvIGNvbnZpZXJ0ZSBlbiB1bmEgY29uZGljaVx1MDBmM24gcHJlY2lzYTogcHJpbWVyYSBmaWxhIHkgcXVlZGFyc2UgaGFzdGEgbG9zIGFwbGF1c29zLCBxdWUgZW5sYXphIGNvbiBndWFyZGFyIGxhIHRhcmpldGEuIEVuIGxhIG90cmEgdmVyc2lcdTAwZjNuIGVsIHBhZHJlIG9mcmVjZSBwYWdhciB1biBlc3R1Y2hlIGFsZW1cdTAwZTFuIHkgbGEgZXhpZ2VuY2lhIGRlIHNvc3RlbmVyIGVsIGF0cmlsIGxvcyBtYXJ0ZXMgcXVlZGEgZGVzYXJtYWRhIHBvciB1biAnY2llcnJvIHRhcmRlJyBzaW4gY29uc2VjdWVuY2lhLCBzaW4gcXVlIGxhIGVzY2VuYSBkZXNjdWJyYSBuYWRhIG51ZXZvLiIsICJkZXNjdWJyaW1pZW50byI6ICJCIiwgImRlY2lzaW9uIjogIkIiLCAiY2llcnJlIjogIkIiLCAiZmlsbWFyIjogIkIifV0sICJjaGFuZ2VkIjogW10sICJjYXJkIjogbnVsbCwgIm1ldGhvZHMiOiBbIk9wY2lcdTAwZjNuIDIiLCAiT3BjaVx1MDBmM24gMSJdLCAidGhpcmQiOiAiSU5cdTAwYzlTXG5MbyB2ZW5kaXN0ZS4gRW50b25jZXMgcGVzYWJhLlxuXG5ST0xPXG5QZXNhYmEgY3VhcmVudGEgeSBkb3MgbHVjYXMgZWwgZFx1MDBlZGEgcXVlIGxvIHRyYWplLiBNZSBhY3VlcmRvIGRlbCByZWNpYm8sIGRlbCBtb1x1MDBmMW8gZGUgdHUgcGVsbywgZGUgdG9kby5cblxuSU5cdTAwYzlTXG5QdWVkbyBwYWdhcmxvIHkgbGxldlx1MDBlMXJtZWxvLCB5IHZvcyBxdWVkXHUwMGUxcyBsaXZpYW5vLiBOby4gRWwgdmllcm5lcyBkb3kgY2xhc2UgYWJpZXJ0YS4gVmFzIGEgY29udGFyIGRlbGFudGUgZGUgdG9kb3MgcXVcdTAwZTkgcGFzXHUwMGYzIGVuIGVzZSBlc2NlbmFyaW8uIiwgIm9yaWdpbmFsIjogIklOXHUwMGM5U1xuUXVlclx1MDBlZGEgc2FiZXIgc2kgdGUgaW1wb3J0XHUwMGYzLlxuXG5ST0xPXG5DbGFybyBxdWUgbWUgaW1wb3J0XHUwMGYzLlxuXG5JTlx1MDBjOVNcbkFob3JhIHF1aWVybyBxdWUgbWUgZGV2dWVsdmFzIGVsIGluc3RydW1lbnRvLiIsICJtaW5lIjogeyJkZXNjdWJyaW1pZW50byI6ICJub19hcGxpY2EiLCAiZGVjaXNpb24iOiAiQiIsICJjaWVycmUiOiAibm9fYXBsaWNhIiwgImZpbG1hciI6ICJCIiwgIm5vdGUiOiAiUHJ1ZWJhIGxvY2FsIGRlIENvZGV4LiBMYSBcdTAwZmFsdGltYSByXHUwMGU5cGxpY2EgZGUgQiBsZSBleGlnZSBhbCBwYWRyZSBoYWNlciBwb3Igb3RyYSBjaGljYSBsbyBxdWUgbm8gaGl6byBwb3IgZWxsYS4gRXMgdW5hIHJlcGFyYWNpXHUwMGYzbiBkZSBsYSBhdXNlbmNpYS4gU2kgZWwgY2VudHJvIGVzIGVsIHJvYm8sIHRvZGF2XHUwMGVkYSBmYWx0YSBlbCBjaGVsby4gU29zdGVuZXIgZWwgYXRyaWwgdG9kbyB1biBhXHUwMGYxbyBlbiBBIG1lIHBhcmVjZSB1biBjYXN0aWdvIGFyYml0cmFyaW8uIn0sICJjb3N0cyI6IFt7fSwge31dfSwgeyJ2b3RlcyI6IFt7Im9yZGVuIjogIkFCIiwgIm1vdGl2byI6ICJFbiB1bmEgdmVyc2lcdTAwZjNuLCBsYSB0aWplcmEgcXVlIHRpZW1ibGEgc29icmUgbG9zIG51ZGlsbG9zIGRlbCBvdHJvIHkgbGEgbWlyYWRhIHF1ZSBcdTAwZTlsIGJhamEgaGFjaWEgZWxsYSBjb252aWVydGVuIGVsIG1pZWRvIGVuIHVuYSBwcnVlYmEgdmlzaWJsZSBxdWUgcHJlcGFyYSBsYSBjb25mZXNpXHUwMGYzbiB5IGxhIHJpc2l0YS4gRW4gbGEgb3RyYSwgZWwgYnJhem8gYWx6YWRvIGNvbW8gZmFsc28gc2FsdWRvIHkgbGEgdGVsYSBxdWUgY3J1amUgZnVuY2lvbmFuLCBwZXJvIHF1ZWRhcnNlIHF1aWV0YSBkZWphIGxhIHRlbnNpXHUwMGYzbiBtXHUwMGUxcyBkaWZ1c2EgeSBubyByZXZlbGEgbmFkYSBudWV2by4iLCAiZGVzY3VicmltaWVudG8iOiAiQiIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJCIiwgImZpbG1hciI6ICJCIn0sIHsib3JkZW4iOiAiQkEiLCAibW90aXZvIjogIkN1YW5kbyBSaXRhIGludGVudGEgZGVzZW5nYW5jaGFyIGVsIHB1XHUwMGYxbywgbGFzIG1hbm9zIHF1ZWRhbiB0cmFiYWRhcyB5IGxhIHRpamVyYSBxdWUgdGllbWJsYSBzb2JyZSBsb3MgbnVkaWxsb3MgZGUgVXggbXVlc3RyYSBzdSBtaWVkbyBzaW4gZGVjaXJsby4gRXNvIHByZXBhcmEgbGEgY29uZmVzaVx1MDBmM24geSBsYSByaXNpdGEsIHBvcnF1ZSBVeCBtaXJhIGxhIHRpamVyYSB5IGRlc3B1XHUwMGU5cyBhIGVsbGEuIEVuIGNhbWJpbywgZWwgZ2VzdG8gZGUgVXggZGUgc29zdGVuZXIgZWwgYW50ZWJyYXpvIGNvbW8gc2FsdWRvIHkgbGEgcXVpZXR1ZCBkZSBSaXRhIHRyYXMgZWwgY3J1amlkbyBkZSBsYSB0ZWxhIHF1ZWRhbiBtXHUwMGUxcyBuZXV0cm9zIHkgbm8gY29uZWN0YW4gdGFuIGJpZW4gY29uIGVsIG1pZWRvIHF1ZSBlbGxhIGNvbmZpZXNhIGRlc3B1XHUwMGU5cy4iLCAiZGVzY3VicmltaWVudG8iOiAiQiIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJCIiwgImZpbG1hciI6ICJCIn1dLCAiY2hhbmdlZCI6IFtdLCAiY2FyZCI6IHsicmVmIjogIjQxYzBmYmIyLWMwZTMtNDUxNy04ODNjLTZmMmE5MzgwNGJmNCIsICJuYW1lIjogIlNpbXBsZSBQbG90IExpbmUgdmlhIEVzY2FsYXRpbmcgT2JzdGFjbGVzIiwgInNvdXJjZSI6ICJXcml0aW5nIHRoZSBTaG9ydCBGaWxtIChQYXRyaWNpYSBDb29wZXIgJiBLZW4gRGFuY3lnZXIpIiwgImxvY2F0aW9uIjogIlBhZ2VzIDYyLTgxIiwgInN5bXB0b20iOiAiTGEgcHJlc2lcdTAwZjNuIHJlcGl0ZSBlbCBtaXNtbyBpbmNpZGVudGUiLCAib3BlcmF0aW9uIjogIkRlalx1MDBlMSBxdWUgdW4gaW50ZW50byBkZSBhbGl2aWFyIGVsIG9ic3RcdTAwZTFjdWxvIGxlIHF1aXRlIHVuYSBvcGNpXHUwMGYzbiBmXHUwMGVkc2ljYS4iLCAidGVzdCI6ICJcdTAwYmZMYSBzZWd1bmRhIG1hbmlvYnJhIHJlc3VsdGEgbmVjZXNhcmlhIHBvciBjdWxwYSBkZSBsYSBwcmltZXJhPyIsICJsaW1pdCI6ICJObyBhZ3JlZ3VlcyB1bmEgZGlmaWN1bHRhZCBudWV2YSBzaSBhbGNhbnphIGNvbiBleHBsb3RhciBsYSBleGlzdGVudGUuIn0sICJtZXRob2RzIjogWyJPcGNpXHUwMGYzbiAyIiwgIk9wY2lcdTAwZjNuIDEiXSwgInRoaXJkIjogIlJpdGEgYWNlcmNhIGxhIHRpamVyYSBkZSBzdSBtYW5vIGl6cXVpZXJkYSBhbCBwdVx1MDBmMW8gZW5nYW5jaGFkbywgcG9yIGRlYmFqbyBkZWwgXHUwMGUxbmd1bG8gZGUgbGEgY1x1MDBlMW1hcmEuXG5cblV4IHZlIGxhIHRpamVyYSBhdmFuemFyLiBBZGVsYW50YSBsYSBzdXlhLCB0YW1iaVx1MDBlOW4gY29uIGxhIGl6cXVpZXJkYSwgcGFyYSBhY29tcGFcdTAwZjFhcmxhLlxuXG5MYXMgZG9zIHRpamVyYXMgc2UgY3J1emFuIGFiaWVydGFzIHNvYnJlIGxhIGNpbnRhLiBMYXMgaG9qYXMgbGEgcm96YW4uXG5cbkxhcyBtYW5vcyBkZXJlY2hhcyBzaWd1ZW4gdW5pZGFzIGRlYmFqby5cblxuTmluZ3VubyBjaWVycmEgbG9zIGRlZG9zLiIsICJvcmlnaW5hbCI6ICJJbnRlbnRhbiBzb2x0YXJzZSBzaW4gcXVlIHNlIG5vdGUgeSBxdWVkYW4gcGVvci4iLCAibWluZSI6IHsiZGVzY3VicmltaWVudG8iOiAibm9fYXBsaWNhIiwgImRlY2lzaW9uIjogIkIiLCAiY2llcnJlIjogIm5vX2FwbGljYSIsICJmaWxtYXIiOiAibmluZ3VuYSIsICJub3RlIjogIlBydWViYSBsb2NhbCBkZSBDb2RleC4gRWwgdGVtYmxvciBkZSBsYSB0aWplcmEgZW4gQiBlcyBsYSBtZWpvciBpbWFnZW4uIEZhbHRhIGxhIG1hbm8gaXpxdWllcmRhIGRlIFV4LiBFbiBBIHNlIHBpZXJkZSBsYSBkZSBSaXRhLiBOaW5ndW5hIHJlc3VlbHZlIGVsIHByb2JsZW1hIGRlIHB1ZXN0YSBxdWUgcGVkXHUwMGVkLiJ9LCAiY29zdHMiOiBbe30sIHt9XX0sIHsidm90ZXMiOiBbeyJvcmRlbiI6ICJBQiIsICJtb3Rpdm8iOiAiQ3VhbmRvIFRvbVx1MDBlMXMgaHVuZGUgZWwgcHVsZ2FyIGVuIGxhIG1hc2EgY3J1ZGEgc2UgZGVzY3VicmUgcXVlIGVsIGZ1ZWdvIGZhbHRhIHRhbWJpXHUwMGU5biBlbiBlbCBwYW4sIHBlcm8gZWwgY2llcnJlIGNvbiBlbCByZXBhcnRpZG9yIGd1YXJkXHUwMGUxbmRvc2UgZWwgZW5jZW5kZWRvciBzaW4gbWlyYXJsbyBxdWVkYSBlbiBzdXNwZW5zby4gRW4gY2FtYmlvLCBlbCByZXBhcnRpZG9yIHF1ZSBhbHphIGVsIGNhbmFzdG8sIGxvIHZ1ZWx2ZSBhIGFwb3lhciB5IHNlIHNpZW50YSBqdW50byBhIFRvbVx1MDBlMXMgZnJlbnRlIGEgbGEgcHVlcnRhIGFiaWVydGEgbXVlc3RyYSB1bmEgZGVjaXNpXHUwMGYzbiB2aXNpYmxlIHF1ZSBjaWVycmEgZWwgbW9tZW50byBjb24gdW5hIG1lbGFuY29sXHUwMGVkYSBjb250ZW5pZGEgeSBtdXkgcmlvcGxhdGVuc2UuIiwgImRlc2N1YnJpbWllbnRvIjogIkEiLCAiZGVjaXNpb24iOiAiQiIsICJjaWVycmUiOiAiQiIsICJmaWxtYXIiOiAiQiJ9LCB7Im9yZGVuIjogIkJBIiwgIm1vdGl2byI6ICJFbiB1bmEgdmVyc2lcdTAwZjNuLCBlbCBwdWxnYXIgcXVlIHNlIGh1bmRlIGVuIGxhIG1hc2EgY3J1ZGEgcHJ1ZWJhIHF1ZSBlbCBmdWVnbyBzZSBhcGFnXHUwMGYzIHRhbWJpXHUwMGU5biBlbiBlbCBob3JubyBkZWwgcmVwYXJ0aWRvciwgdW4gZGVzY3VicmltaWVudG8gY2xhcm8gYXVucXVlIGVsIGNpZXJyZSBkZSBndWFyZGFyc2UgZWwgZW5jZW5kZWRvciBxdWVkYSBtXHUwMGUxcyBjaGF0by4gRW4gbGEgb3RyYSwgZWwgcmVwYXJ0aWRvciBsZXZhbnRhIGVsIGNhbmFzdG8sIGxvIHZ1ZWx2ZSBhIGFwb3lhciB5IHNlIHNpZW50YSBqdW50byBhIFRvbVx1MDBlMXMgZGUgY2FyYSBhIGxhIHB1ZXJ0YSBhYmllcnRhLCB1bmEgZGVjaXNpXHUwMGYzbiB2aXNpYmxlIHF1ZSBjaWVycmEgZWwgbW9tZW50byBjb24gdW4gZ2VzdG8gc2lsZW5jaW9zbyB5IHBvdGVudGUuIiwgImRlc2N1YnJpbWllbnRvIjogIkEiLCAiZGVjaXNpb24iOiAiQiIsICJjaWVycmUiOiAiQiIsICJmaWxtYXIiOiAiQiJ9XSwgImNoYW5nZWQiOiBbXSwgImNhcmQiOiB7InJlZiI6ICI2ZTBiYWE2MC01N2E1LTQzMzctYmExMi1lNzY1NGIwYWRlMDYiLCAibmFtZSI6ICJUaGUgU3Ryb25nIEVuZGluZyAvIEFlc3RoZXRpYyBFbW90aW9uIiwgInNvdXJjZSI6ICJXcml0aW5nIFNob3J0IEZpbG1zIChMaW5kYSBKLiBDb3dnaWxsKSIsICJsb2NhdGlvbiI6ICJQYWdlcyAyMy00MiIsICJzeW1wdG9tIjogIkxhIHJlc29sdWNpXHUwMGYzbiBzZSBleHBsaWNhIGRvcyB2ZWNlcyIsICJvcGVyYXRpb24iOiAiUHJvYlx1MDBlMSB0ZXJtaW5hciBjb24gdW5hIHRhcmVhIGhhYml0dWFsIHF1ZSBhaG9yYSBwcm9kdXpjYSBvdHJvIHJlc3VsdGFkby4iLCAidGVzdCI6ICJcdTAwYmZRdVx1MDBlOSBhbGNhbnphIGEgcGVyY2liaXJzZSBzaSBzZSBjb3J0YSB1bmEgbFx1MDBlZG5lYSBhbnRlcz8iLCAibGltaXQiOiAiQ29uc2Vydlx1MDBlMSB1bmEgXHUwMGZhbHRpbWEgZnJhc2UgcGVkaWRhIG8gdW5hIGluY2VydGlkdW1icmUgZGVsaWJlcmFkYS4ifSwgIm1ldGhvZHMiOiBbIk9wY2lcdTAwZjNuIDEiLCAiT3BjaVx1MDBmM24gMiJdLCAidGhpcmQiOiAiVG9tXHUwMGUxcyBnaXJhIGxhIHBlcmlsbGEgZGUgbGEgaG9ybmFsbGEuIENoaXNwZWEuIE5vIGVuY2llbmRlLlxuXG5FbCBSRVBBUlRJRE9SIGxlIGFsY2FuemEgdW4gZW5jZW5kZWRvci4gTGEgcnVlZGEgcmFzcGEuIE5hZGEuXG5cbkVsZW5hIHNhbGUuXG5cbkVsIHJlcGFydGlkb3IgdnVlbGNhIGVsIGNhbmFzdG8gZW50ZXJvIHNvYnJlIGxhIG1lc2FkYS4gVG9kbyBlbCBwYW4gZGVsIHJlY29ycmlkby5cblxuU2FjYSBsYSBsaWJyZXRhIGRlIHBlZGlkb3MuIFRhY2hhIHVuYSBkaXJlY2NpXHUwMGYzbi4gT3RyYS4gT3RyYS4iLCAib3JpZ2luYWwiOiAiVG9tXHUwMGUxcyBpbnRlbnRhIGVuY2VuZGVyIGxhIGhvcm5hbGxhLiBObyBlbmNpZW5kZS4gRWwgcmVwYXJ0aWRvciBsZSBvZnJlY2UgdW4gZW5jZW5kZWRvci4gVGFtcG9jbyBhbmRhLiBFbGVuYSBzZSB2YS4iLCAibWluZSI6IHsiZGVzY3VicmltaWVudG8iOiAiQSIsICJkZWNpc2lvbiI6ICJCIiwgImNpZXJyZSI6ICJCIiwgImZpbG1hciI6ICJCIiwgIm5vdGUiOiAiUHJ1ZWJhIGxvY2FsIGRlIENvZGV4LiBBIGRlamEgbVx1MDBlMXMgY2xhcmEgbGEgY29uZXhpXHUwMGYzbiBjb24gZWwgaG9ybm8sIHBlcm8gbm8gY3JlbyBxdWUgdW4gcGFuYWRlcm8gc2FsZ2EgYSByZXBhcnRpciBtYXNhIGNydWRhLiBCIG1lIGhhY2UgbWlyYXIgYWwgcmVwYXJ0aWRvciBjdWFuZG8gcmVudW5jaWEgYSBzZWd1aXIgZWwgcmVjb3JyaWRvLiBTYWNhclx1MDBlZGEgbGEgXHUwMGZhbHRpbWEgbFx1MDBlZG5lYSB5IHByb2Jhclx1MDBlZGEgc2kgZWwgY2FuYXN0byBzb2xvIGFsY2FuemEuIFRhbWJpXHUwMGU5biBwb2RyXHUwMGVkYSBsZWVyc2UgY29tbyBzaW1wbGUgY29tcGFcdTAwZjFcdTAwZWRhLiJ9LCAiY29zdHMiOiBbe30sIHt9XX1d"}</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const {round,cases,key}=JSON.parse($('trial').textContent);
+const axes={descubrimiento:'¿Dónde se entiende mejor el hallazgo?',decision:'¿En cuál creés la decisión?',cierre:'¿En cuál alcanza el cierre?',filmar:'¿Cuál filmarías?'};
+const names={A:'A',B:'B',empate:'Empate',ninguna:'Ninguna',no_aplica:'No aplica'};
+const labels={descubrimiento:'Hallazgo',decision:'Decisión',cierre:'Cierre',filmar:'Filmaría'};
+const hashes=Object.fromEntries(cases.map(c=>[c.id,c.hashes]));
+const storage='vapai-blind-v1-'+round;
+let page=0, mode=matchMedia('(max-width:800px)').matches?'A':'both', locked=false, votes={}, opened=false;
+function el(tag,txt,cls){const node=document.createElement(tag);if(txt!=null)node.textContent=txt;if(cls)node.className=cls;return node}
+function button(name,fn,cls){const b=el('button',name,cls);b.onclick=fn;return b}
+function choice(v,k){return Object.hasOwn(names,v)&&!(k==='filmar'&&v==='no_aplica')}
+function complete(v){return Object.keys(axes).every(k=>choice(v?.[k],k))}
+function count(){return cases.filter(c=>complete(votes[c.id])).length}
+function state(){return {round,hashes,page,votes,locked}}
+function save(){try{localStorage.setItem(storage,JSON.stringify(state()))}catch{$('warning').textContent='No hay guardado local. Descargá el JSON antes de salir.'}}
+function restore(x){
+  if(x.round!==round||!x.votes||!cases.every(c=>JSON.stringify(x.hashes?.[c.id])===JSON.stringify(c.hashes)&&(!x.locked||complete(x.votes[c.id]))))throw Error();
+  votes=x.votes;page=Number.isInteger(x.page)&&cases[x.page]?x.page:0;locked=!!x.locked;opened=false;
+}
+try{const saved=localStorage.getItem(storage);if(saved)restore(JSON.parse(saved))}catch{$('warning').textContent='Verificá el guardado local descargando una copia.'}
+function go(n){page=n;save();render();window.scrollTo(0,0)}
+function context(id,text,label){const node=$(id);node.replaceChildren();node.className=text?'common':'';if(text)node.append(el('div',label+' · Igual en ambas','eyebrow'),el('pre',text))}
+function pages(){
+  const c=cases[page],area=$('pages');
+  area.replaceChildren();area.className=mode==='both'?'pages':'one';
+  for(const [i,l] of ['A','B'].entries()){
+    if(mode!=='both'&&mode!==l)continue;
+    const sheet=el('article');sheet.append(el('div','Versión '+l,'eyebrow'),el('pre',c.texts[i]));area.append(sheet);
+  }
+  for(const [id,v] of [['a','A'],['b','B'],['both','both']])$(id).setAttribute('aria-pressed',mode===v);
+}
+function stats(){
+  const n=count(),total=cases.length,full=n===total;
+  $('bar').max=total;$('bar').value=n;$('count').textContent=n+' / '+total+' pares';
+  $('state').textContent=locked?'Voto confirmado':complete(votes[cases[page].id])?'Par completo · editable':'Elegí en los cuatro renglones';
+  $('jump').replaceChildren();
+  for(const [i,c] of cases.entries()){
+    const op=el('option',(complete(votes[c.id])?'✓ ':'')+(i+1)+' · '+c.title+' / '+c.group);
+    op.value=i;$('jump').append(op);
+  }
+  $('jump').value=page;
+  $('prev').disabled=page===0;$('next').textContent=page<total-1?'Siguiente →':full?'Ir al cierre ↓':'Ir al primer pendiente';
+  $('next').disabled=page===total-1&&!full&&cases.findIndex(c=>!complete(votes[c.id]))===page;
+  const end=$('final');end.replaceChildren();
+  if(!locked){
+    end.append(el('strong',full?'Terminaste la lectura':'Quedan '+(total-n)+' pares por completar'),el('p','Podés corregir tus decisiones hasta confirmar la ronda. Los resultados se abren en un paso aparte.'));
+    const confirm=button('Confirmar mis votos',()=>{locked=true;save();render();end.scrollIntoView()},'primary');
+    confirm.disabled=!full;end.append(confirm);
+  }else{
+    end.append(el('strong','Votos confirmados'),el('p','Descargá tus votos para compartirlos. Podés abrir la comparación cuando quieras.'));
+    if(!opened)end.append(button('Ver resultados',()=>{opened=true;stats();results();$('results').scrollIntoView()},'primary'));
+    else end.append(button('Ir a los resultados',()=>$('results').scrollIntoView()));
+  }
+  $('load').disabled=locked;
+}
+function render(){
+  const c=cases[page],v=votes[c.id]??={};
+  $('kicker').textContent='Taller de escenas · '+c.group+' · '+(page+1)+' / '+cases.length;
+  $('title').textContent=c.title;
+  $('subtitle').textContent=c.genre+' · '+('antes' in c?c.task:'Una escena de unos cuatro minutos.')+' El orden se sorteó en cada par.';
+  context('before',c.antes,'Antes');context('after',c.despues,'Después');
+  pages();stats();
+  const q=$('questions');q.replaceChildren();
+  for(const [k,name] of Object.entries(axes)){
+    const row=el('div',null,'q flex spread'),group=el('div',null,'flex');group.setAttribute('role','group');group.setAttribute('aria-label',name);
+    row.append(el('strong',name),group);
+    for(const [code,text] of Object.entries(names)){
+      if(!choice(code,k))continue;
+      const b=button(text,()=>{if(locked)return;v[k]=code;for(const other of group.children)other.setAttribute('aria-pressed',other===b);save();stats()});
+      b.disabled=locked;b.setAttribute('aria-pressed',v[k]===code);group.append(b);
+    }q.append(row);
+  }
+  $('note').value=v.note||'';$('note').disabled=locked;$('note').oninput=e=>{if(!locked){v.note=e.target.value;save()}};
+  if(!opened)$('results').replaceChildren();
+}
+for(const [id,v] of [['a','A'],['b','B'],['both','both']])$(id).onclick=()=>{mode=v;pages();$('pages').scrollIntoView()};
+$('go').onclick=()=>$('survey').scrollIntoView();
+$('jump').onchange=e=>go(Number(e.target.value));$('prev').onclick=()=>go(page-1);
+$('next').onclick=()=>{if(page<cases.length-1)go(page+1);else if(count()<cases.length)go(cases.findIndex(c=>!complete(votes[c.id])));else $('final').scrollIntoView()};
+$('download').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state(),null,2)],{type:'application/json'}));
+  a.download=(locked?'Mis-votos-uso-':'Borrador-')+'Writer-'+round.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    if(locked)return;
+    const x=JSON.parse(await e.target.files[0].text());
+    if(Object.values(votes).some(v=>Object.keys(v).length)&&!window.confirm('¿Reemplazar las respuestas actuales por las del archivo?'))return;
+    restore(x);save();render();window.scrollTo(0,0)
+  }catch{$('warning').textContent='No se pudo abrir el archivo. Verificá que pertenezca a esta ronda.'}
+  finally{e.target.value=''}
+};
+
+function results(){
+  if(!locked||!opened)return;
+  const keys=JSON.parse(atob(key)),root=$('results');root.replaceChildren();
+  root.append(el('h2','Resultados'),el('p','Dos alternativas de Writer por escena. Codex eligió antes de ver las dos lecturas de Opus 5.5. El modelo leyó en ambos órdenes. Las letras se ajustaron al orden de tu pantalla. Abrí cada título para ver también el original y la tercera propuesta.'));
+  const method=(i,k)=>names[k];
+  for(const group of new Set(cases.map(c=>c.group))){
+    const section=el('section',null,'box'),ids=cases.flatMap((c,i)=>c.group===group?[i]:[]);
+    section.append(el('h2',group));
+    const same=ids.filter(i=>votes[cases[i].id].filmar===keys[i].mine.filmar).length;
+    const changed=ids.filter(i=>keys[i].changed.includes('filmar')).length;
+    section.append(el('p','Vos y Codex coincidieron en '+same+' de '+ids.length+' decisiones de filmación. En '+changed+' pares el lector automático cambió esa decisión al invertir el orden.'));
+    for(const i of ids){
+      const c=cases[i],s=keys[i],v=votes[c.id];
+      const d=el('details');d.append(el('summary',c.title+' · '+method(i,v.filmar)));
+      const [ma,mb]=s.methods;
+      d.append(el('p','A · '+ma+'   /   B · '+mb),el('p',s.changed.length?'Cambió al invertir el orden en '+s.changed.map(k=>labels[k]).join(', ')+'.':'Las dos lecturas coinciden.'));
+      const table=el('table'),tr=el('tr');
+      for(const txt of ['Criterio','Vos','Codex','AB','BA'])tr.append(el('th',txt));
+      table.append(tr);
+      for(const axis of Object.keys(axes)){
+        const row=el('tr');row.append(el('th',labels[axis]));
+        for(const read of [v,s.mine,...s.votes])row.append(el('td',method(i,read[axis])));
+        table.append(row);
+      }
+      d.append(table);
+      d.append(el('p','Codex · '+s.mine.note.replace('Prueba local de Codex. ','')));
+      if(v.note)d.append(el('p','Tu nota · '+v.note));
+      for(const read of s.votes)d.append(el('p',read.orden+' · '+read.motivo));
+      if(s.card)d.append(el('p','Ficha enviada · '+s.card.source+' / '+s.card.name),el('p',s.card.operation));
+      d.append(el('h3','Texto de partida'),el('pre',s.original),el('h3','Tercera propuesta · fuera de la votación'),el('pre',s.third));
+      d.append(button('Releer este par',()=>go(i)));section.append(d);
+    }
+    root.append(section);
+  }
+}
+render();
+</script>
+</html>

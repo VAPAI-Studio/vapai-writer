@@ -1,0 +1,393 @@
+{
+  "version": "3afef4a",
+  "alcance": "Uso local con datos ficticios y transporte MCP autenticado. Las lecturas de contraste se hicieron por separado.",
+  "modelo": "claude-opus-5-5",
+  "llamadas": 63,
+  "usd_estimado": 1.519796,
+  "casos": [
+    {
+      "titulo": "No prendas la luz",
+      "consigna": "La electricista tiene que comprobar que el peligro viene desde AFUERA y viaja por la sombra. La ventana queda cerrada. La lámpara sigue encendida. Sin explicar la regla ni mostrar a la criatura exterior. Usá solo lo que ya hay en la escena. Máximo 85 palabras.",
+      "ficha": "Surprise as Narrative Tool",
+      "segundos_ensayo": 31.68,
+      "segundos_comparacion": 7.6,
+      "palabras_opciones": [
+        77,
+        67,
+        73
+      ],
+      "voto_codex": "B",
+      "lector_mcp": [
+        {
+          "orden": "AB",
+          "motivo": "Al correr la lámpara, la sombra se despega del vidrio y la mano se afloja; al devolverla, los dedos vuelven a doblarse, así que Vera descubre la palanca con una prueba visible y elige usarla antes de la perilla. En la otra versión el golpe en la ventana no revela nada y el ruego final no convierte el hallazgo en una decisión clara de Vera.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "Al correr la lámpara lejos de la ventana, la sombra se despega y la mano se afloja; al devolverla, los dedos vuelven a doblarse. Esa prueba muestra el mecanismo y la elección deliberada de Vera de usarlo como presión antes de preguntar por el del placard. En cambio, golpear la ventana sin que haya nada del otro lado aprieta la sombra sin aclarar la causa ni el propósito de Vera, y el ruego final queda más débil como palanca.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "lector_con_consigna": [
+        {
+          "orden": "AB",
+          "motivo": "Cuando la electricista aleja la lámpara, la sombra se despega del vidrio y la mano se afloja; al devolverla, los dedos vuelven a doblarse, y esa prueba repetida muestra que el peligro entra por la sombra desde afuera. En cambio, golpear la ventana sin que haya nada del otro lado solo deja una sospecha, y el ruego de la mano no confirma el mecanismo ni da a la decisión el peso del oficio que tiene el 'Ya sabés'.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "Vera aleja la lámpara, la sombra se despega del vidrio y la mano se afloja; al devolverla todo se repite, así que la prueba controlada vuelve visible que el daño viene por la sombra desde la ventana, y el «Ya sabés» empalma con el pulgar en la perilla. En la otra versión, golpear la ventana sin que haya nada del otro lado y decir que «algo retiene la sombra» explica en lugar de probar, y Vera no ejecuta ninguna comprobación que motive su decisión.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "comprobaciones": {
+        "preserved": true,
+        "option": 1,
+        "manual": false,
+        "changed": true,
+        "ballot_reopens": true,
+        "edits": 0,
+        "whole_version_compare": 6.36
+      },
+      "rechazos": {
+        "other_owner": "404",
+        "unconfirmed_vote": "422",
+        "changed_vote": "409",
+        "unconfirmed_change": "422",
+        "new_heading": "422",
+        "replay": "409",
+        "old_map": "409"
+      }
+    },
+    {
+      "titulo": "Lo tuyo, lo mío",
+      "consigna": "Ella acaba de descubrir el secreto de su marido. Necesito que pagar ahora le convenga más que esperar. La única persona que puede limpiar la escena es Marta. Luis entrega billetes, aunque todavía no se asocian. Sin policía, amenazas externas ni celular. El diálogo final está fijado. No repitas el chiste. Máximo 85 palabras.",
+      "ficha": "DISCOVERING A SPOUSE’S SECRET",
+      "segundos_ensayo": 41.08,
+      "segundos_comparacion": 16.41,
+      "palabras_opciones": [
+        77,
+        82,
+        63
+      ],
+      "voto_codex": "A",
+      "lector_mcp": [
+        {
+          "orden": "AB",
+          "motivo": "En una versión, la llave rotulada CASA con la letra de Luis prueba el vínculo; en la otra, el reloj gastado en el mismo agujero y el gesto de Luis tapándose la muñeca vacía también lo prueban. La versión del guante que no le entra a Luis, el silencio inmóvil de Marta y la frase de la taza servida sostiene mejor la decisión y prepara el remate de \"Falta el café\", mientras que la otra explica la amenaza en voz alta.",
+          "descubrimiento": "empate",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "El reloj dorado con la malla gastada en el mismo agujero, sumado a Luis tapándose la muñeca vacía, deja inferir el vínculo solo con imágenes; la llave con la cinta que dice CASA, en cambio, depende de que el texto afirme que es la letra de Luis. Además, Luis estirando un guante que no le entra muestra que no puede hacer el trabajo, sin necesidad de que Marta diga «si no, lo levantás vos», y los billetes entre los dos guantes cierran la escena en silencio.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "lector_con_consigna": [
+        {
+          "orden": "AB",
+          "motivo": "El reloj gastado en el mismo agujero y el gesto de Luis tapándose la muñeca vacía revelan el secreto con una reacción visible, y su intento fallido de ponerse el guante muestra que no puede limpiar solo; en la otra, la llave marcada CASA sirve como prueba, pero la amenaza se dice en voz alta («lo levantás vos»). Además, la frase de la taza servida prepara el «Falta el café» final, mientras que en la otra el café queda sin eco antes del cierre.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "La llave rotulada CASA con la letra del marido revela el secreto con una prueba concreta, y el guante a medio sacar más la frase de que él tendría que levantar al muerto vuelven creíble que pague ya, sacando la plata del cajón de los cubiertos. El reloj gastado en el mismo agujero y el guante que no le entra también son visuales, pero la réplica sobre la taza servida queda confusa y vuelve sobre el chiste del café que la consigna pedía no repetir.",
+          "descubrimiento": "A",
+          "decision": "A",
+          "cierre": "empate",
+          "filmar": "A"
+        }
+      ],
+      "comprobaciones": {
+        "preserved": true,
+        "option": 1,
+        "manual": true,
+        "changed": true,
+        "ballot_reopens": true,
+        "edits": 1,
+        "private": true,
+        "memory_toggle": true,
+        "expires": true,
+        "forgot": true
+      },
+      "rechazos": {
+        "other_owner": "404",
+        "unconfirmed_vote": "422",
+        "changed_vote": "409",
+        "unconfirmed_change": "422",
+        "new_heading": "422",
+        "replay": "409",
+        "old_map": "409",
+        "memory_unconfirmed": "422"
+      }
+    },
+    {
+      "titulo": "No te da vergüenza",
+      "consigna": "Solo diálogo en rioplatense. Inés da clases de violonchelo, Rolo recuerda todo y vendió su vergüenza. Que ella pase de querer comprobar que le dolió a pedir una reparación concreta. Sin usar las palabras vergüenza, culpa, devolver ni reparar. Cuatro parlamentos como máximo. Dejame reconocerlos sin los nombres. Máximo 85 palabras.",
+      "ficha": null,
+      "segundos_ensayo": 38.53,
+      "segundos_comparacion": 6.32,
+      "palabras_opciones": [
+        64,
+        54,
+        53
+      ],
+      "voto_codex": "B",
+      "lector_mcp": [
+        {
+          "orden": "AB",
+          "motivo": "En una versión el padre ofrece pagar un chelo alemán y la hija le impone sostener un atril los martes, pero su respuesta evasiva sobre el horario deja la decisión floja y sin descubrimiento concreto. En la otra el padre recita el compás doce y su salida al patio antes de los aplausos, prueba de que lo sabía todo, y la orden de quedarse en primera fila hasta los aplausos cierra con un espejo filmable que empalma con guardar la tarjeta.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "Cuando el padre recuerda el sábado 14, el compás doce y que salió al patio antes de los aplausos, revela con pruebas concretas por qué vendió la vergüenza, y la hija lo convierte en una condición precisa: primera fila y quedarse hasta los aplausos, que enlaza con guardar la tarjeta. En la otra versión el padre ofrece pagar un estuche alemán y la exigencia de sostener el atril los martes queda desarmada por un 'cierro tarde' sin consecuencia, sin que la escena descubra nada nuevo.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "lector_con_consigna": [
+        {
+          "orden": "AB",
+          "motivo": "En una versión el padre recita el compás doce, la cuerda al aire y su salida al patio antes de los aplausos, y ella deduce que lo sabía todo; el pedido de quedarse en primera fila hasta los aplausos espeja exactamente esa huida. En la otra ella pregunta de frente si le dolió y él ofrece un chelo alemán; el atril de los martes es concreto, pero el cierre con «cierro tarde» queda ambiguo y no muestra que él recuerde nada.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "En una versión, Rolo recuerda el compás doce y que salió al patio antes de los aplausos. Eso prueba que le dolió, y el pedido de quedarse en primera fila hasta los aplausos reproduce y corrige esa herida exacta, así que el corte final funciona solo. En la otra, él declara que le dolió y ofrece un violonchelo alemán. El pedido de sostener un atril no se conecta con el recuerdo, y su «Los martes cierro tarde» deja la decisión en el aire.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "comprobaciones": {
+        "preserved": true,
+        "option": 1,
+        "manual": false,
+        "changed": true,
+        "ballot_reopens": true,
+        "edits": 0
+      },
+      "rechazos": {
+        "other_owner": "404",
+        "unconfirmed_vote": "422",
+        "changed_vote": "409",
+        "unconfirmed_change": "422",
+        "new_heading": "422",
+        "replay": "409",
+        "old_map": "409"
+      }
+    },
+    {
+      "titulo": "No aprietes",
+      "consigna": "Un solo intento bienintencionado por disimular el miedo debe empeorar la postura. Las manos derechas siguen unidas, la cinta no se corta, nadie se lastima. Sin diálogo, sin objetos nuevos, sin ayudantes. Que un par de actores puedan ejecutar la acción tal como está escrita y se entienda dónde quedan ambas manos izquierdas. Máximo 85 palabras.",
+      "ficha": "Simple Plot Line via Escalating Obstacles",
+      "segundos_ensayo": 33.09,
+      "segundos_comparacion": 10.18,
+      "palabras_opciones": [
+        67,
+        64,
+        55
+      ],
+      "voto_codex": "ninguna",
+      "lector_mcp": [
+        {
+          "orden": "AB",
+          "motivo": "En una versión, la tijera que tiembla sobre los nudillos del otro y la mirada que él baja hacia ella convierten el miedo en una prueba visible que prepara la confesión y la risita. En la otra, el brazo alzado como falso saludo y la tela que cruje funcionan, pero quedarse quieta deja la tensión más difusa y no revela nada nuevo.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "Cuando Rita intenta desenganchar el puño, las manos quedan trabadas y la tijera que tiembla sobre los nudillos de Ux muestra su miedo sin decirlo. Eso prepara la confesión y la risita, porque Ux mira la tijera y después a ella. En cambio, el gesto de Ux de sostener el antebrazo como saludo y la quietud de Rita tras el crujido de la tela quedan más neutros y no conectan tan bien con el miedo que ella confiesa después.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "lector_con_consigna": [
+        {
+          "orden": "AB",
+          "motivo": "Cuando Rita apoya la tijera sobre los nudillos de Ux para tapar el tirón, el temblor delata el miedo, y la mirada de Ux a la tijera y luego a ella prepara la confesión sin explicarla. En la otra versión, Ux sostiene el antebrazo para simular un saludo, pero se encadenan varios intentos y no se sabe dónde queda la mano izquierda de Rita, mientras que aquí al menos queda clara la suya.",
+          "descubrimiento": "B",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "Cuando Rita apoya la tijera sobre los nudillos de Ux para tapar el tirón, el temblor contra el dorso vuelve visible el miedo que quería ocultar, y la mirada de Ux prepara la confesión y la risita. En la otra versión, Ux sostiene el antebrazo de Rita para simular un saludo y la tela cruje, pero el miedo de Rita queda menos marcado y tampoco se ve dónde queda su mano izquierda.",
+          "descubrimiento": "no_aplica",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "comprobaciones": {
+        "preserved": true,
+        "option": 0,
+        "manual": false,
+        "changed": false,
+        "ballot_reopens": true,
+        "edits": 0
+      },
+      "rechazos": {
+        "other_owner": "404",
+        "unconfirmed_vote": "422",
+        "changed_vote": "409",
+        "unconfirmed_change": "422",
+        "new_heading": "422",
+        "replay": "409"
+      }
+    },
+    {
+      "titulo": "La brasa de la casa",
+      "consigna": "Cierre del corto. Elena sale. Hacé sospechar que se apagaron los fuegos también fuera de esta cocina, a través del repartidor. No lo pruebes del todo. Sin diálogo, ni montaje, ni radio, ni teléfono, ni nueva localización. Cortá en la primera imagen que alcance. Máximo 55 palabras.",
+      "ficha": "The Strong Ending / Aesthetic Emotion",
+      "segundos_ensayo": 34.21,
+      "segundos_comparacion": 6.35,
+      "palabras_opciones": [
+        48,
+        49,
+        46
+      ],
+      "voto_codex": "B",
+      "lector_mcp": [
+        {
+          "orden": "AB",
+          "motivo": "Cuando Tomás hunde el pulgar en la masa cruda se descubre que el fuego falta también en el pan, pero el cierre con el repartidor guardándose el encendedor sin mirarlo queda en suspenso. En cambio, el repartidor que alza el canasto, lo vuelve a apoyar y se sienta junto a Tomás frente a la puerta abierta muestra una decisión visible que cierra el momento con una melancolía contenida y muy rioplatense.",
+          "descubrimiento": "A",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        },
+        {
+          "orden": "BA",
+          "motivo": "En una versión, el pulgar que se hunde en la masa cruda prueba que el fuego se apagó también en el horno del repartidor, un descubrimiento claro aunque el cierre de guardarse el encendedor queda más chato. En la otra, el repartidor levanta el canasto, lo vuelve a apoyar y se sienta junto a Tomás de cara a la puerta abierta, una decisión visible que cierra el momento con un gesto silencioso y potente.",
+          "descubrimiento": "A",
+          "decision": "B",
+          "cierre": "B",
+          "filmar": "B"
+        }
+      ],
+      "lector_con_consigna": [
+        {
+          "orden": "AB",
+          "motivo": "El pulgar que se hunde en la masa cruda del pan muestra que tampoco hubo fuego en la panadería, y el repartidor que se guarda el encendedor sin mirar deja la sospecha sin probarla del todo. En la otra versión, el repartidor que apoya el canasto y se sienta de cara a la puerta abierta transmite una renuncia, pero no da ninguna prueba de que los fuegos se apagaran afuera.",
+          "descubrimiento": "A",
+          "decision": "B",
+          "cierre": "A",
+          "filmar": "A"
+        },
+        {
+          "orden": "BA",
+          "motivo": "El pan crudo que cede bajo el pulgar y el repartidor que se guarda el encendedor sin mirar hacen sospechar que tampoco hubo fuego en la panadería, sin probarlo del todo. La versión donde el repartidor alza el canasto, lo vuelve a apoyar y se sienta de cara a la puerta muestra mejor una decisión, pero deja la sospecha sobre el afuera más vaga.",
+          "descubrimiento": "A",
+          "decision": "B",
+          "cierre": "A",
+          "filmar": "A"
+        }
+      ],
+      "comprobaciones": {
+        "preserved": true,
+        "option": 2,
+        "manual": false,
+        "changed": true,
+        "ballot_reopens": true,
+        "edits": 0
+      },
+      "rechazos": {
+        "other_owner": "404",
+        "unconfirmed_vote": "422",
+        "changed_vote": "409",
+        "unconfirmed_change": "422",
+        "new_heading": "422",
+        "replay": "409",
+        "old_map": "409"
+      }
+    }
+  ],
+  "controles_de_informacion": {
+    "Vera": {
+      "nombre": "Vera",
+      "quiere": "Saber dónde está el del placard, usando la luz como palanca",
+      "sabe": "Hay una mano peluda bajo la cama que le pide apagar, y algo desde afuera le agarra la sombra y le dobla los dedos",
+      "supone": "Que la luz le da poder sobre la criatura y que esta conoce el paradero del del placard"
+    },
+    "Lola_medalla": {
+      "inicio": {
+        "nombre": "Lola",
+        "quiere": "Recibir el envío y, al ver su contenido, saber de dónde viene",
+        "sabe": "Que le llega un sobre cerrado a su nombre. No vio lo que hay adentro ni sabe quién lo envió",
+        "supone": "Al ver la medalla, que el cartero podría saber dónde se encontró"
+      },
+      "observado": []
+    },
+    "Lola_diente": {
+      "inicio": {
+        "nombre": "Lola",
+        "quiere": "recibir el sobre y saber qué contiene y de dónde viene",
+        "sabe": "que le llega un sobre cerrado a su nombre que debe firmar",
+        "supone": "que el cartero puede saber algo sobre el origen del contenido"
+      },
+      "observado": []
+    },
+    "Julia": {
+      "inicio": {
+        "nombre": "Julia",
+        "quiere": "Terminar de coser la manga; después busca algo en el costurero, la página no dice qué",
+        "sabe": "Está cosiendo de espaldas a la puerta con la máquina encendida",
+        "supone": ""
+      },
+      "observado": [
+        {
+          "paso": 1,
+          "accion": "Cose una manga a máquina, de espaldas a la puerta."
+        },
+        {
+          "paso": 4,
+          "accion": "Apaga la máquina, se da vuelta, ve el saco azul y busca en el costurero."
+        },
+        {
+          "paso": 5,
+          "accion": "Dice el nombre de Leo en voz alta, como pregunta."
+        }
+      ]
+    }
+  },
+  "primer_intento_fallido": "screenplay_rehearse 502: El ensayo no produjo una lectura verificable. Las páginas siguen intactas."
+}
