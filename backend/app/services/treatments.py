@@ -656,15 +656,19 @@ def public(payload):
     return result
 
 
-def profile(db, owner):
-    # No free text or project details ever cross project boundaries.
-    rows = (
+def taste_records(db, owner):
+    return (
         db.query(WriterRecord)
         .join(Project, Project.id == WriterRecord.project_id)
         .filter(Project.owner_id == str(owner), WriterRecord.kind == "taste")
         .order_by(WriterRecord.created_at.desc(), WriterRecord.id.desc())
         .limit(40)
     )
+
+
+def profile(db, owner):
+    # No free text or project details ever cross project boundaries.
+    rows = taste_records(db, owner)
     tally = Counter(
         label for row in rows for label in row.payload["signals"] if label in SIGNALS
     )

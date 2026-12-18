@@ -4,8 +4,8 @@ The backend exposes the studio's screenplay-production pipeline as an **MCP serv
 (Model Context Protocol, Streamable HTTP). Any MCP-capable agent — Claude Code,
 Claude Desktop, a custom client — can connect and drive the full flow: create
 shows and projects, write bibles, plan seasons, write screenplays, extract
-breakdowns, and generate shotlists. Everything an agent creates is visible and
-editable in the web app, and vice versa.
+breakdowns, and generate shotlists. The web app and MCP share scripts,
+rehearsals and editorial preferences. MCP ballots can be reopened by ID.
 
 ---
 
@@ -33,8 +33,8 @@ Authorization: Bearer sa_<prefix>_<secret>
   key owner's data. There is no cross-user access.
 - No key / bad key → `401 {"error": "invalid_token"}`.
 
-**There are no delete tools by design.** Agents can create and write, never
-destroy. Deletion happens only in the web app.
+Project deletion stays in the web app. A confirmed request can remove a
+single learned preference without erasing the script, its history or votes.
 
 ## 3. Connecting a client
 
@@ -72,9 +72,11 @@ instead of improvising. The flow:
 ```
 1. ORIENT     project_list / show_list / episode_list / show_read_bible
 2. CREATE     project_create (standalone)  |  show_create → bible → season → episode (series)
-3. WRITE      screenplay_write (+ screenplay_generate_scene previews)
-4. BREAKDOWN  breakdown_extract → breakdown_read
-5. SHOTLIST   shotlist_generate → shotlist_read (+ shot_create)
+3. DEVELOP    story_develop → scenes_generate → screenplay_generate
+4. REVIEW     screenplay_read → screenplay_knowledge / screenplay_rehearse → screenplay_compare
+5. DECIDE     screenplay_comparison_vote → screenplay_rehearsal_apply (separate choices)
+6. BREAKDOWN  breakdown_extract → breakdown_read
+7. SHOTLIST   shotlist_generate → shotlist_read (+ shot_create)
 ```
 
 Before writing anything for a show, the agent must call `show_read_bible` and
@@ -116,9 +118,34 @@ tone & style.
 ### Screenplay
 | Tool | What it does |
 |---|---|
-| `screenplay_write(project_id, text, phase?)` | Persist the full screenplay. Every scene needs an `INT.`/`EXT.` slugline (each slugline becomes one scene). **Writes REPLACE all scenes** — to revise one scene, read everything, edit, write the full text back. This is also the import path for existing scripts. |
-| `screenplay_read(project_id, scene_index?, phase?)` | Read the screenplay (whole or one scene). |
+| `screenplay_write(project_id, text, phase?, base_revision?)` | Import or replace a full script in the write phase. Use the current revision when replacing it. A conflict requires a new read. |
+| `screenplay_read(project_id, scene_index?, phase?)` | Read all scenes or one scene and its current revision. |
 | `screenplay_generate_scene(project_id, episode_index, phase?)` | AI-craft a **preview** of a single scene (continuity + character voice). Does not persist — merge via `screenplay_write`. LONG-RUNNING. |
+
+### Rehearsals, blind ballots and editing preferences
+
+Each tool takes `project_id`. Pass the `revision` from `screenplay_read` as
+`base_revision` for rehearsals, comparisons and changes to a script. Copy
+`episode_index` and the exact passage from that scene's `content`.
+
+| Tool | Use |
+|---|---|
+| `screenplay_rehearse` | Request three alternatives with `fragment`, optional `fixed` constraints, `books` and `problem` (descubrimiento, presion, decision, cierre, voz). For repeated text set `start` to a zero-based Unicode code point offset. Set `blind=true` to hold back proposals and sources. Poll the job. |
+| `screenplay_knowledge` | Use `who="público"`, a character's name or `"autor"`. Set `through_step=0` for initial knowledge or a one-based step to include it. Author mode can omit a step with `omit_step` and trace dependencies. Supply `rehearsal_id` for an instant answer. Otherwise poll the job for a new map. |
+| `screenplay_compare` | With `rehearsal_id`, set `first` and `second` to distinct options from 0 through 3. Without it, compare the script and its parent or a chosen `previous_revision`. Poll the job for the shuffled A/B texts and shared context. Combined text limit is 60,000 characters. |
+| `screenplay_comparison_read` | Reopen the same pair with `comparison_id`. Sources and both automatic votes stay hidden until the human vote. |
+| `screenplay_comparison_vote` | Record the author's final `descubrimiento`, `decision`, `cierre` and `filmar` choices for `comparison_id`. Each accepts A, B, empate or ninguna. The first three also accept no_aplica. Optional `note`. The response includes `key`, both votes in display coordinates and `changed` axes. |
+| `screenplay_rehearsal_apply` | Specify `rehearsal_id` and `option`. Zero keeps the original, 1–3 save the chosen alternative. Only pass `edited` for the author's own correction to an alternative. |
+| `writer_preferences` | Read the current memory setting, eligible human edits, supported signals, saved criteria and recent treatment preferences. |
+| `writer_preference_remember` | Pass the returned revision as `base_revision`, the edit's `key`, a `signal` and optional `scope`. Default scope is project. Account scope shares only a criterion and operation between projects. |
+| `writer_preference_forget` | Remove one saved edit or treatment preference by `preference_id`. Account preferences affect every project owned by that user. |
+| `writer_memory_set` | Set `enabled` for this project. Pausing retains stored preferences. Changing the brief clears its Studio approval. |
+
+The vote, apply, remember, forget and memory setting tools require
+`confirmed=true` after the author explicitly chooses that action. A vote
+does not authorize a rewrite or a new preference. For a blind reading,
+present only A, B and common context until the author confirms the ballot.
+If the reader already knows the original, compare two unseen options instead.
 
 ### Breakdown & shotlist
 | Tool | What it does |
@@ -131,8 +158,8 @@ tone & style.
 
 ## 6. Long-running jobs
 
-`breakdown_extract`, `shotlist_generate`, and `screenplay_generate_scene`
-return `{job_id}` immediately. Poll:
+Tools marked LONG-RUNNING return a `job_id`. Retrieve the result by polling
+the job until it finishes.
 
 ```
 job_status(job_id) → {"status": "pending" | "running" | "done" | "error", "result": ...}
@@ -178,7 +205,7 @@ shotlist_generate(project_id) → poll job_status
 - **Bible before writing:** for any episode, `show_read_bible` first; episodes
   must run on the story engine and advance series questions without closing them.
 - **`bible_draft` saves nothing.** Persisting requires an explicit `bible_write`.
-- **No deletes over MCP.** Clean up test shows/projects in the web app.
+- Clean up test shows and projects in the web app.
 
 ## 9. Troubleshooting
 

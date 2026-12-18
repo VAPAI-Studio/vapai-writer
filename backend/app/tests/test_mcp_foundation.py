@@ -123,6 +123,9 @@ async def test_mcp_foundation_end_to_end():
                         after = _read_request_count(key_id)
                         assert after == before + 1  # (d) request_count incremented via /mcp
 
+                        from app.tests.test_mcp_editorial import exercise_transport
+                        await exercise_transport(session, uid, tool_names)
+
             # (b) missing bearer is rejected — the session/tool call must fail
             with pytest.raises(Exception):
                 async with _http_client(None) as hc:

@@ -1,6 +1,7 @@
 """Work on one selected range from a stored revision. All changes are opt-in."""
 
 import logging
+from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -192,10 +193,20 @@ def replacement(pages, brief, i, start, original, new):
     return body
 
 
-@router.post("")
-async def create(
-    request: Request, project=Depends(owned), db: Session = Depends(get_db)
-):
+@dataclass(frozen=True)
+class Prepared:
+    request: Request
+    pages: list[dict]
+    before: str
+    frame: dict | None
+    card: dict | None
+    brief: editorial.Brief
+    model: str
+    digest: str
+
+
+def prepare(request: Request, project, db: Session) -> Prepared:
+    """Snapshot only plain data so background jobs can release their connection."""
     pages = state_for(db, project.id, request.base_revision)["screenplays"]
     i = request.scene
     if i >= len(pages):
@@ -229,28 +240,47 @@ async def create(
             index,
             fmt,
         )
-    guide = editorial.redact(editorial.project_direction(db, project), brief, i + 1)
+    frame = None
+    if not request.map_only:
+        frame = dict(
+            encargo=editorial.redact(
+                editorial.project_direction(db, project), brief, i + 1
+            ),
+            antes=left[-2600:],
+            fragmento=request.text,
+            despues=right[:2600],
+            proteger=request.fixed,
+            problema=request.problem,
+        )
     model = treatments.models(False)[0]
     config = {}
     editorial.configure(db, project, config)
     model = config.get("_draft_model") or model
+    return Prepared(request, pages, before, frame, card, brief, model, digest)
+
+
+async def perform(task: Prepared):
+    request = task.request
+    i = request.scene
     try:
         # The initial witness pass deliberately has no synopsis, bible, book or author's explanation.
-        plan = await stage.simulate({"escena_anterior": before}, page=body, model=model)
+        plan = await stage.simulate(
+            {"escena_anterior": task.before},
+            page=task.pages[i]["content"],
+            model=task.model,
+        )
         options = []
         if not request.map_only:
-            frame = dict(
-                encargo=guide,
-                antes=left[-2600:],
-                fragmento=request.text,
-                despues=right[:2600],
-                proteger=request.fixed,
-                problema=request.problem,
-                ensayo=plan.playable(),
+            options = await stage.fragments(
+                dict(task.frame, ensayo=plan.playable()),
+                card=task.card,
+                model=task.model,
             )
-            options = await stage.fragments(frame, card=card, model=model)
             for opt in options:
-                replacement(pages, brief, i, request.start, request.text, opt["texto"])
+                replacement(
+                    task.pages, task.brief, i, request.start, request.text, opt["texto"]
+                )
+        return plan, options
     except BudgetExceeded as exc:
         raise HTTPException(409, "Se alcanzó el presupuesto de Writer.") from exc
     except HTTPException:
@@ -261,9 +291,14 @@ async def create(
             502,
             "El ensayo no produjo una lectura verificable. Las páginas siguen intactas.",
         ) from exc
+
+
+def store(task: Prepared, plan: stage.Score, options: list, project, db: Session):
+    request = task.request
+    i = request.scene
     scripts.editor(db, project.id, lock=True)
     state_for(db, project.id, request.base_revision)
-    if context_key(db, project) != digest:
+    if context_key(db, project) != task.digest:
         raise HTTPException(409, "Cambió el encargo o el tratamiento.")
     row = WriterRecord(
         project_id=project.id,
@@ -275,11 +310,11 @@ async def create(
             original=request.text if options else "",
             fixed=request.fixed,
             options=options,
-            card=card,
-            model=model,
+            card=task.card,
+            model=task.model,
             plan=plan.model_dump(),
-            context_hash=digest,
-            hash=scripts.digest(body),
+            context_hash=task.digest,
+            hash=scripts.digest(task.pages[i]["content"]),
         ),
     )
     db.add(row)
@@ -287,23 +322,25 @@ async def create(
     return response(row)
 
 
-@router.post("/apply")
-def apply(request: Apply, project=Depends(owned), db: Session = Depends(get_db)):
-    scripts.editor(db, project.id, lock=True)
-    pages = state_for(db, project.id, request.base_revision)["screenplays"]
-    row = (
-        scripts.records(db, project.id, "rehearsal")
-        .filter_by(id=request.id)
-        .with_for_update()
-        .first()
-    )
+@router.post("")
+async def create(
+    request: Request, project=Depends(owned), db: Session = Depends(get_db)
+):
+    task = prepare(request, project, db)
+    plan, options = await perform(task)
+    return store(task, plan, options, project, db)
+
+
+def pending(db, project, pages, revision, rid, *, lock=False):
+    query = scripts.records(db, project.id, "rehearsal").filter_by(id=rid)
+    row = (query.with_for_update() if lock else query).first()
     if not row or not row.payload["options"]:
         raise HTTPException(404, "Ensayo inexistente.")
     d = row.payload
     i = d["scene"]
     if (
         d.get("decision")
-        or d["revision"] != request.base_revision
+        or d["revision"] != revision
         or i >= len(pages)
         or d["hash"] != scripts.digest(pages[i]["content"])
         or d["context_hash"] != context_key(db, project)
@@ -311,6 +348,16 @@ def apply(request: Apply, project=Depends(owned), db: Session = Depends(get_db))
         raise HTTPException(
             409, "Cambió el guion, el encargo o el ensayo ya se decidió."
         )
+    return row
+
+
+@router.post("/apply")
+def apply(request: Apply, project=Depends(owned), db: Session = Depends(get_db)):
+    scripts.editor(db, project.id, lock=True)
+    pages = state_for(db, project.id, request.base_revision)["screenplays"]
+    row = pending(db, project, pages, request.base_revision, request.id, lock=True)
+    d = row.payload
+    i = d["scene"]
     base = (
         d["original"]
         if not request.option
@@ -493,12 +540,7 @@ async def compare(req: Apply, project=Depends(owned), db: Session = Depends(get_
     from ...services.blind_pairs import compare as read_pair
 
     pages = state_for(db, project.id, req.base_revision)["screenplays"]
-    row = scripts.records(db, project.id, "rehearsal").filter_by(id=req.id).first()
-    if not row or not row.payload["options"]:
-        raise HTTPException(404, "Ensayo inexistente.")
-    d = row.payload
-    if d.get("decision") or d["revision"] != req.base_revision:
-        raise HTTPException(409, "El ensayo ya no está vigente.")
+    d = pending(db, project, pages, req.base_revision, req.id).payload
     i = d["scene"]
     proposed = (
         req.edited
